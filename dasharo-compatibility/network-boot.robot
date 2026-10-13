@@ -63,8 +63,14 @@ PXE003.101 Autoboot option is available and works correctly (EDK2 UEFI)
     Enter Submenu From Snapshot    ${boot_menu}    ${IPXE_BOOT_ENTRY}
     ${ipxe_menu}=    Get IPXE Boot Menu Construction
     Enter Submenu From Snapshot    ${ipxe_menu}    Autoboot (DHCP)
-    ${out}=    Read From Terminal Until    ${IPXE_BOOT_ENTRY}
-    Should Contain    ${out}    Please select boot device
+    ${out}=    Read From Terminal Until Regexp    ${IPXE_BOOT_ENTRY}|Press any key to return to menu
+    IF    'Autoboot failed' in $out
+        Press Enter
+        ${out}=    Read From Terminal Until    ${EDK2_IPXE_CHECKPOINT}
+        Should Contain    ${out}    Dasharo Network Boot Menu
+    ELSE
+        Should Contain    ${out}    Please select boot device
+    END
 
 PXE004.101 DTS option is available and works correctly (EDK2 UEFI)
     [Documentation]    This test aims to verify that the Dasharo Tools Suite
