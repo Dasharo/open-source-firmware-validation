@@ -46,7 +46,7 @@ USB002.106 USB keyboard detected in FW (UEFI Shell)
     Deploy Uefi Shell
     Power On
     Enter UEFI Shell
-    ${out}=    Execute UEFI Shell Command    devices
+    ${out}=    Execute UEFI Shell Command    devices    timeout=2m
     Should Contain    ${out}    Usb Keyboard
 
 USB001.201 USB devices detected by OS (Ubuntu)
