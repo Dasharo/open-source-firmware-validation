@@ -27,6 +27,8 @@ Default Tags        automated
 *** Test Cases ***
 DMP001.101 TCG OPAL disk password set and check (EDK2 UEFI)
     [Documentation]    This test doesn't have documentation
+    VAR    @{password}=    1    2    3
+    VAR    ${DISK_PASSWORD_SET}=    ${FALSE}    scope=TEST
     Skip If    not ${TESTS_IN_FIRMWARE_SUPPORT}    DMP001.101 not supported
     Skip If    not ${TCG_OPAL_DISK_PASSWORD_SUPPORT}    DMP001.101 not supported
     Power On
@@ -48,10 +50,23 @@ DMP001.101 TCG OPAL disk password set and check (EDK2 UEFI)
     Log    Enable Feature
     Press Key N Times And Enter    2    ${ARROW_DOWN}
     Save Changes And Reset
-    VAR    @{password}=    1    2    3
     Type In New Disk Password    ${password}
+    VAR    ${DISK_PASSWORD_SET}=    ${TRUE}    scope=TEST
     ${setup_menu}=    Enter Setup Menu Tianocore And Return Construction
     Enter Submenu From Snapshot    ${setup_menu}    Reset
     Log    Test if disk password works
     Type In Disk Password    ${password}
     Remove Disk Password    ${password}
+    [Teardown]    Remove Disk Password If Test Failed    ${password}
+
+
+*** Keywords ***
+Remove Disk Password If Test Failed
+    [Documentation]    If the test failed after the disk password was set,
+    ...    unlock the disk and remove the password. Otherwise the disk stays
+    ...    locked and every following test hangs on the Unlock prompt.
+    [Arguments]    ${keys_password}
+    IF    '${TEST_STATUS}' == 'PASS' or not ${DISK_PASSWORD_SET}    RETURN
+    Power On
+    Type In Disk Password    ${keys_password}
+    Remove Disk Password    ${keys_password}
