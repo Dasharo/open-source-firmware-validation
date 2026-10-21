@@ -333,7 +333,7 @@ TPM2 Suite Setup
     Detect Or Install Package    tpm2-tools
     ${passed}=    Run Keyword And Return Status
     ...    Check If SHA1 And SHA256 Banks Are Enabled
-    IF    not ${passed}
+    IF    not ${passed} and ${TPM_MULTIPLE_BANK_SUPPORT}
         # Restore default allocations in case any bank was disabled and reboot
         Execute Linux Tpm2 Tools Command    tpm2_pcrallocate
         Execute Reboot Command
