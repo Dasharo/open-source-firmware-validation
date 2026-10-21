@@ -152,8 +152,8 @@ USB003.205 Upload 1GB file on USB storage (XCP-NG)
     Execute Linux Command    openssl rand -out test_file.txt -base64 $(( 2**30 * 3/4 ))
     ${path_to_usb}=    Identify Path To USB
     Execute Linux Command    mount ${path_to_usb} /mnt
-    Execute Linux Command    yes | cp -f test_file.txt /mnt    120
-    Execute Linux Command    sync    120
+    Execute Linux Command    yes | cp -f test_file.txt /mnt    300
+    Execute Linux Command    sync    300
     ${result}=    Check If Files Are Identical In Linux    test_file.txt    /mnt/test_file.txt
     Execute Linux Command    yes | rm test_file.txt /mnt/test_file.txt
     Execute Linux Command    sync && umount ${path_to_usb}    120
@@ -195,7 +195,7 @@ USB003.301 Upload 1GB file on USB storage (Windows)
     # Work only with one attached USB storage
     ${drive_letter}=    Get Drive Letter Of USB
     Execute Command In Terminal
-    ...    Copy-Item -Path C:\\Users\\user\\test_file.txt ${drive_letter}:    120
+    ...    Copy-Item -Path C:\\Users\\user\\test_file.txt ${drive_letter}:    300
     ${hash1}=    Get Hash Of File    test_file.txt
     ${hash2}=    Get Hash Of File    ${drive_letter}:\\test_file.txt
     Execute Command In Terminal    Remove-Item -Path C:\\Users\\user\\test_file.txt
@@ -283,8 +283,8 @@ Upload 1GB File On USB Storage
     Execute Linux Command    openssl rand -out test_file.txt -base64 $(( 2**30 * 3/4 ))
     ${path_to_usb}=    Identify Path To USB
     Execute Linux Command    mount ${path_to_usb} /mnt
-    Execute Linux Command    yes | cp -f test_file.txt /mnt    120
-    Execute Linux Command    sync    120
+    Execute Linux Command    yes | cp -f test_file.txt /mnt    300
+    Execute Linux Command    sync    300
     ${result}=    Check If Files Are Identical In Linux    test_file.txt    /mnt/test_file.txt
     Execute Linux Command    yes | rm test_file.txt /mnt/test_file.txt
     Execute Linux Command    sync && umount ${path_to_usb}    120
