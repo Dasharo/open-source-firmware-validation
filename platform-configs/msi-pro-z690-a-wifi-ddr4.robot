@@ -50,3 +50,4 @@ ${PLATFORM_RAM_SPEED}=                      2400
 ${PLATFORM_RAM_SIZE}=                       32768
 ${MEMORY_PROFILE_SUPPORT}=                  ${FALSE}
 ${CPU_THROTTLING_SUPPORT}=                  ${FALSE}
+${WATCHDOG_TIMEOUT_DEFAULT_VALUE}=          600

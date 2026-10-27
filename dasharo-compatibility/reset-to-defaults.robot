@@ -205,7 +205,7 @@ RTD010.101 F9 resets Enable watchdog to default (EDK2 UEFI)
 
 RTD011.101 F9 resets Watchdog timeout value to default (EDK2 UEFI)
     [Documentation]    Check whether pressing F9 resets Watchdog timeout value
-    ...    to 500
+    ...    to the platform default
     Skip If    not ${DASHARO_CHIPSET_MENU_SUPPORT}    RTD011.101 not supported
     Skip If    not ${TESTS_IN_FIRMWARE_SUPPORT}    RTD011.101 not supported
     Power On
@@ -220,7 +220,7 @@ RTD011.101 F9 resets Watchdog timeout value to default (EDK2 UEFI)
     ${dasharo_menu}=    Enter Dasharo System Features    ${setup_menu}
     ${chipset_menu}=    Enter Dasharo Submenu    ${dasharo_menu}    Chipset Configuration
     ${watchdog_timeout}=    Get Option State    ${chipset_menu}    Watchdog timeout value
-    Should Be Equal As Integers    ${watchdog_timeout}    500
+    Should Be Equal As Integers    ${watchdog_timeout}    ${WATCHDOG_TIMEOUT_DEFAULT_VALUE}
 
 RTD012.101 F9 resets Fan profile to Silent (EDK2 UEFI)
     [Documentation]    Check whether pressing F9 resets Fan profile to Silent

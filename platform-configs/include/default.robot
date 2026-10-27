@@ -424,6 +424,7 @@ ${TESTS_IN_ESXI_SUPPORT}=                           ${FALSE}
 @{UART_DEVICES}=                                    @{EMPTY}
 
 ${AUTO_BOOT_TIME_OUT_DEFAULT_VALUE}=                3
+${WATCHDOG_TIMEOUT_DEFAULT_VALUE}=                  500
 
 @{MICROCODE_REVISIONS}=                             @{EMPTY}
 
