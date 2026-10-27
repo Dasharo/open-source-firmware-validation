@@ -942,10 +942,17 @@ Select State From List
     ...    \ are incorrect
     [Arguments]    ${list}    ${current_state}    ${target_state}
 
-    # Calculate offset and direction
-    ${current_index}=    Get Index Of Matching Option In Menu    ${list}    ${current_state}
+    # Calculate offset and direction; prefer an exact match, so that "1"
+    # does not select "11" in a numeric list
+    ${current_index}=    Get Index From List    ${list}    ${current_state}
+    IF    ${current_index} == -1
+        ${current_index}=    Get Index Of Matching Option In Menu    ${list}    ${current_state}
+    END
     Should Not Be Equal As Integers    ${current_index}    -1
-    ${target_index}=    Get Index Of Matching Option In Menu    ${list}    ${target_state}
+    ${target_index}=    Get Index From List    ${list}    ${target_state}
+    IF    ${target_index} == -1
+        ${target_index}=    Get Index Of Matching Option In Menu    ${list}    ${target_state}
+    END
     Should Not Be Equal As Integers    ${target_index}    -1
     ${diff_index}=    Evaluate    ${target_index} - ${current_index}
     IF    ${diff_index} > 0
