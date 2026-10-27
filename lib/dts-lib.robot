@@ -154,10 +154,22 @@ Wait For DTS To Boot
             Sleep    5s
         END
         # Enable SSH server and switch to SSH connection by writing on video
-        # console "in blind"
-        Write Bare Into Terminal    K
-        VAR    ${DUT_CONNECTION_METHOD}=    SSH    scope=GLOBAL
-        Login To Linux Via SSH Without Password    root    root@DasharoToolsSuite:~#
+        # console "in blind". DTS starts the SSH server only if it reaches the
+        # network within 10 seconds of K, otherwise it goes back to the menu,
+        # so press K again until the SSH server answers.
+        VAR    ${input_method}=    ${DUT_CONNECTION_METHOD}
+        FOR    ${attempt}    IN RANGE    5
+            VAR    ${DUT_CONNECTION_METHOD}=    ${input_method}    scope=GLOBAL
+            Write Bare Into Terminal    K
+            VAR    ${DUT_CONNECTION_METHOD}=    SSH    scope=GLOBAL
+            ${logged_in}=    Run Keyword And Return Status
+            ...    Login To Linux Via SSH    root    ${EMPTY}
+            ...    prompt=root@DasharoToolsSuite:~#    retries=1 min
+            IF    ${logged_in}    BREAK
+        END
+        IF    not ${logged_in}
+            Fail    DTS SSH server did not start after pressing K 5 times
+        END
         # Spawn DTS menu on SSH console
         Write Into Terminal    dts-boot
     END
