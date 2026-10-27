@@ -78,8 +78,8 @@ Set Selected OS As First In Boot Order Via EDK2
         ...    System name '${system_name}' not found in boot menu list
 
         Press Key N Times    ${index}    ${ARROW_DOWN}
-        IF    "${DUT_CONNECTION_METHOD}"=="PIKVM"
-            VAR    @{plus_key_combo}=    Shift    Equals
+        IF    "${DUT_CONNECTION_METHOD}" == "pikvm"
+            VAR    @{plus_key_combo}=    ShiftLeft    Equal
             FOR    ${i}    IN RANGE    ${index}
                 Key Combination PiKVM    ${plus_key_combo}
             END
@@ -87,7 +87,7 @@ Set Selected OS As First In Boot Order Via EDK2
             Press Key N Times    ${index}    ${KEY_PLUS}
         END
         Press Enter
-        Write Bare Into Terminal    ${F10}
+        Press Key N Times    1    ${F10}
         Sleep    1s
         Write Bare Into Terminal    y
         # Return to main menu
