@@ -10,8 +10,8 @@ ${DMIDECODE_FIRMWARE_VERSION}=          Dasharo (coreboot+UEFI) ${FW_VERSION}
 ${DMIDECODE_PRODUCT_NAME}=              MS-7E06
 ${DMIDECODE_RELEASE_DATE}=              05/30/2026
 
-${WIFI_CARD}=                           Intel(R) Wi-Fi 6 AX201 160MHz
-${WIFI_CARD_UBUNTU}=                    Intel Corporation Alder Lake-S PCH CNVi WiFi
+${WIFI_CARD}=                           Intel(R) Wi-Fi 6E AX211 160MHz
+${WIFI_CARD_UBUNTU}=                    Intel Corporation 700 Series Chipset CNVi WiFi
 ${EXPECTED_FW_SHA256}=                  ea8bafa11b93902cab3a9803fac37468343870fe7637aeb3ff0024eff5c1945b
 
 ${TPM_MULTIPLE_BANK_SUPPORT}=           ${FALSE}
