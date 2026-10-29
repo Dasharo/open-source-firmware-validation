@@ -256,8 +256,10 @@ Get TPM PCR Banks Menu Positions In FW
 
 Toggle TPM PCR Bank In FW
     [Documentation]    Toggle PCR bank option at given position by pressing Enter key.
+    ...    Positions are counted from the top of the menu, so reenter it first.
     [Arguments]    ${bank_positions}    ${bank_name}
-    Press Key N Times And Enter    ${bank_positions["${bank_name}"]}+1    ${ARROW_DOWN}
+    Reenter Menu
+    Press Key N Times And Enter    ${bank_positions["${bank_name}"]}    ${ARROW_DOWN}
     RETURN    ${bank_name}
 
 Single PCR Bank Confirm In FW Popup
@@ -277,7 +279,7 @@ Single PCR Bank Confirm In FW Popup
         VAR    ${bank_name}=    ${split[1]}
         Set To Dictionary    ${bank_keys}    ${bank_name}=${split[0]}
     END
-    Press Key N Times    1    ${bank_keys["${bank_to_be_confirmed}"]}
+    Write Bare Into Terminal    ${bank_keys["${bank_to_be_confirmed}"]}
 
 Prepare Dictionary Containing Expected PCRs State
     [Documentation]    Generate dictionary describing expected PCRs menu state
