@@ -832,7 +832,13 @@ Press Key N Times
     [Arguments]    ${n}    ${key}
 
     FOR    ${index}    IN RANGE    0    ${n}
-        IF    '${DUT_CONNECTION_METHOD}' == 'pikvm'
+        # Avoid misuse of this keyword by redirecting printable single
+        # characters to Write Bare Into Terminal, which will remap a character
+        # to the correct key. When this keyword is used with the correct key
+        # name already (length > 1) then it probably means a special function
+        # key, which should be sent via Single Key PiKVM without additional
+        # remapping.
+        IF    '${DUT_CONNECTION_METHOD}' == 'pikvm' and len($key) > 1
             Single Key PiKVM    ${key}
             # Key press time as defined in PiKVM library is 200ms. We need some
             # additional delay to make sure we can gather all input from terminal after
