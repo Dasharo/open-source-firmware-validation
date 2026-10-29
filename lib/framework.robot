@@ -10,7 +10,8 @@ Depends On
     ...    (first word of its name) and optional ``reason`` is set
     ...    to the test as per ``Skip`` keyword.
     [Arguments]    ${condition}    ${reason}=${NONE}
-    VAR    ${line}=    ${TEST_NAME.split()}[0] not supported
+    ${name}=    Get Variable Value    ${TEST_NAME}    ${SUITE_NAME}
+    VAR    ${line}=    ${name.split()}[0] not supported
     IF    "${reason}" != "${NONE}"
         VAR    ${line}=    ${line}: ${reason}
     END
