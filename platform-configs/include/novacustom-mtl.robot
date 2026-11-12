@@ -48,3 +48,4 @@ ${USB_MODEL}=                               SanDisk
 
 ${INTEL_CBNT_BOOTGUARD_FUSING_SUPPORT}=     ${TRUE}
 ${RENDER_STANDBY_SUPPORT}=                  ${TRUE}
+${CUSTOM_FAN_CURVE_CUSTOM_MODE_SUPPORT}=    ${TRUE}

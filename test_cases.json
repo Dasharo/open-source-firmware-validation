@@ -932,6 +932,49 @@
   },
   {
     "doc": {
+      "_id": "CFC004.201",
+      "name": "Custom fan curve Manual mode measure (Ubuntu)",
+      "module": "Dasharo Performance"
+    }
+  },
+
+  {
+    "doc": {
+      "_id": "CFC005.201",
+      "name": "Custom fan curve Automatic mode ignores writes (Ubuntu)",
+      "module": "Dasharo Performance"
+    }
+  },
+  {
+    "doc": {
+      "_id": "CFC007.101",
+      "name": "Custom fan curve option present (EDK2 UEFI)",
+      "module": "Dasharo Performance"
+    }
+  },
+  {
+    "doc": {
+      "_id": "CFC008.101",
+      "name": "Custom fan curve input validation (EDK2 UEFI)",
+      "module": "Dasharo Performance"
+    }
+  },
+  {
+    "doc": {
+      "_id": "CFC009.101",
+      "name": "Custom fan curve custom curve measure (EDK2 UEFI)",
+      "module": "Dasharo Performance"
+    }
+  },
+  {
+    "doc": {
+      "_id": "CFC009.201",
+      "name": "Custom fan curve custom curve measure (Ubuntu)",
+      "module": "Dasharo Performance"
+    }
+  },
+  {
+    "doc": {
       "_id": "CFN001.201",
       "name": "CPU temperature and fan speed can be read (Ubuntu)",
       "module": "Dasharo Compatibility"
