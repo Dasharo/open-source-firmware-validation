@@ -83,7 +83,6 @@ BMM003.101 Check Auto Boot Time-out option not accept non-numeric values (EDK2 U
     [Documentation]    Check whether Auto Boot Time-out accepts only numeric
     ...    values.
     Skip If    not ${TESTS_IN_FIRMWARE_SUPPORT}    BMM003.101 not supported
-    Skip If    "${DUT_CONNECTION_METHOD}" == "pikvm"    BMM003.101 not supported with PiKVM input
     Power On
     ${setup_menu}=    Enter Setup Menu Tianocore And Return Construction
     ${boot_mgr_menu}=    Enter Submenu From Snapshot And Return Construction
