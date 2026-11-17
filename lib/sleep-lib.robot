@@ -174,6 +174,7 @@ Perform Warmboot Using Rtcwake
         ...    Automatic warmboots are not currently possible on laptops https://github.com/Dasharo/open-source-firmware-validation/issues/1068
     END
     Write Into Terminal    rtcwake -m off -s 60
+    Restore Initial DUT Connection Method
     Set DUT Response Timeout    300s
     Sleep    60s
 
