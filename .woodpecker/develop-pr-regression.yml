@@ -56,6 +56,7 @@ steps:
       OSFV_ROMS_DIR: /srv/nfs/roms
     privileged: true
     commands:
+      - export SNIPEIT_CHECKOUT_NOTE="$${CI_STEP_URL}"
       - mkdir -p /srv/nfs/roms
       - mount -t nfs -o nolock,ro "$${NFS_IP}":/srv/nfs/roms /srv/nfs/roms
       - mountpoint -q /srv/nfs/roms
