@@ -19,17 +19,19 @@ Suite Setup         Run Keywords
 ...                     AND    Skip If    not ${CAPSULE_UPDATE_SUPPORT}    Capsule Update not supported
 ...                     AND    Display Preparation Instructions
 ...                     AND    Ensure Capsule Files Are Present
+...                     AND    Check Platform Fused
 ...                     AND    Ensure BtG Testing Capsule Is Present
 ...                     AND    Prepare For ROMHOLE Persistence Test
 ...                     AND    Run Keyword If    ${CUSTOM_LOGO_SUPPORT}    Prepare For Logo Persistence Test
-...                     AND    Flash Firmware    ${BASE_FW_FILE}
+...                     AND    Flash Base Firmware
 ...                     AND    Upload Required Files
 ...                     AND    Get System Values
 ...                     AND    Set DUT Response Timeout    90s    # a boot can last longer than default 30s
+# Only undo what the suite actually changed, so a failed setup does not
+# trigger more updates on top of it.
 Suite Teardown      Run Keywords
-...                     Run Keyword If    '${SUITE_STATUS}' != 'SKIP' and '${EC_CAPSULE_UPDATE_SUPPORT}' == '${TRUE}'
-...                     Update To Original EC By Capsule    ec_capsule_unpatched.cap
-...                     AND    Run Keyword If    '${SUITE_STATUS}' != 'SKIP'    Flash Firmware    ${FW_FILE}
+...                     Run Keyword If    ${EC_CAPSULE_PATCHED}    Update To Original EC By Capsule
+...                     AND    Run Keyword If    ${BASE_FW_FLASHED}    Restore Firmware
 ...                     AND    Log Out And Close Connection
 
 Default Tags        automated
@@ -54,11 +56,17 @@ ${V2_CAP_HAS_TEST_KEYS}=                        ${FALSE}
 ${CAPSULE_UPDATE_RC0_HAS_TEST_KEYS}=            ${FALSE}
 
 # EC Capsules specific variables
-${EC_CAPSULE_UPDATE}=                           ${FALSE}
+# Version string patched into the EC capsule, so the update is visible
+${EC_PATCHED_VERSION}=                          2099-12-31_dasharo
 
 # # Capsules used for testing filenames
 ${WRONG_KEYS_CAP}=                              ${NONE}
 ${INVALID_GUID_CAP}=                            ${NONE}
+
+# What the suite changed on the DUT, for the teardown to undo
+${BASE_FW_FLASHED}=                             ${FALSE}
+${EC_CAPSULE_PATCHED}=                          ${FALSE}
+${ORIGINAL_ME_MODE}=                            ${NONE}
 
 # Serial console markers
 ${FUM_DIALOG_TOP}=                              Update Mode. All firmware write protections are disabled in this mode.
@@ -67,17 +75,17 @@ ${FUM_DIALOG_BOTTOM}=                           The platform will automatically 
 ${V2_RESULT_SCREEN_BOTTOM}=
 ...                                             ress ENTER to reboot
 
-# Capsule Statuses for verification of update rejection
+# EFI statuses the firmware records for rejected capsules. They appear both in
+# the capsule result variables and on the V2 result screens.
 ${WRONG_KEYS_CAPSULE_STATUS}=                   Security Violation
 ${WRONG_GUID_CAPSULE_STATUS}=                   Not Ready
-${WRONG_KEYS_CAPSULE_ON_DISK_STATUS}=           Status of payload: Security Violation
-${WRONG_GUID_CAPSULE_ON_DISK_STATUS}=           Firmware GUID wasn't recognized (error: Not Ready)
 
-# Setup related variables
-# # Paths used by SSH-only capsule updates to stage files under the EFI shell workspace
-${UEFI_SHELL_BOOT_DIR}=                         /boot/efi
-${CAPSULE_UPDATE_SHELL_DIR}=                    ${UEFI_SHELL_BOOT_DIR}/capsule_testing
-${CAPSULE_UPDATE_SHELL_BOOTENTRY_NAME}=         UEFI Shell
+# Capsules are staged on the DUT with fwupdtool by capsule-helper.py
+${DUT_CAPSULE_DIR}=                             /root/capsule_testing
+${CAPSULE_HELPER}=                              ${DUT_CAPSULE_DIR}/capsule-helper.py
+${FWUPDTOOL_ARGS}=                              --force --no-reboot-check
+# How long a capsule update may keep the serial console busy
+${CAPSULE_UPDATE_TIMEOUT}=                      500s
 
 # Save V2 capsules result screens for verification
 # to not run the updates multiple times
@@ -87,7 +95,7 @@ ${CAPSULE_UPDATE_SHELL_BOOTENTRY_NAME}=         UEFI Shell
 ${T}=                                           ${SPACE}${SPACE}${SPACE}
 @{MANUAL_UX_PREP_MESSAGE}=
 ...                                             A capsule update will be performed shortly after choosing PASS.
-...                                             This might include booting an OS and UEFI Shell and can take up to a minute or two.
+...                                             This includes booting an OS and rebooting into the update and can take up to a minute or two.
 ...                                             Observe the screen and note the results. Directly after the update
 ...                                             ends, you will be asked to verify the following tests:\n
 @{CUP_250_MESSAGE}=
@@ -134,15 +142,10 @@ CUP001.101 Capsule Update With Wrong Keys (EDK2 UEFI)
         Manual UI Verification Prompt    ${CUP_280_MESSAGE}    prepare=${TRUE}
     END
     Set To Dictionary    ${V2_RESULT_SCREENS}    wrong_cert.cap    ${EMPTY}
-    VAR    ${EC_CAPSULE_UPDATE}=    ${FALSE}    scope=SUITE
-    ${status}    ${version_changed}=    Perform Capsule Update And Return Status
+    ${results}    ${version_changed}=    Perform Capsule Update And Return Status
     ...    wrong_cert.cap
     ...    manual_v2_results_screen=${manual_gui}
-    IF    ${CAPSULE_DOES_NOT_PERSIST_ACROSS_RESET} and ${CAPSULE_ON_DISK_SUPPORT}
-        Should Contain    ${status}    ${WRONG_KEYS_CAPSULE_ON_DISK_STATUS}
-    ELSE
-        Should Contain    ${status}    ${WRONG_KEYS_CAPSULE_STATUS}
-    END
+    Should Contain    ${results}    status=${WRONG_KEYS_CAPSULE_STATUS}
     Should Not Be True    ${version_changed}
 
 CUP280.101 Capsule Update V2 Failure Screen Wrong Keys (EDK2 UEFI)
@@ -173,15 +176,10 @@ CUP002.101 Capsule Update With Wrong GUID (EDK2 UEFI)
         Manual UI Verification Prompt    ${CUP_281_MESSAGE}    prepare=${TRUE}
     END
     Set To Dictionary    ${V2_RESULT_SCREENS}    invalid_guid.cap    ${EMPTY}
-    VAR    ${EC_CAPSULE_UPDATE}=    ${FALSE}    scope=SUITE
-    ${status}    ${version_changed}=    Perform Capsule Update And Return Status
+    ${results}    ${version_changed}=    Perform Capsule Update And Return Status
     ...    invalid_guid.cap
     ...    manual_v2_results_screen=${manual_gui}
-    IF    ${CAPSULE_DOES_NOT_PERSIST_ACROSS_RESET} and ${CAPSULE_ON_DISK_SUPPORT}
-        Should Contain    ${status}    ${WRONG_GUID_CAPSULE_ON_DISK_STATUS}
-    ELSE
-        Should Contain    ${status}    ${WRONG_GUID_CAPSULE_STATUS}
-    END
+    Should Contain    ${results}    status=${WRONG_GUID_CAPSULE_STATUS}
     Should Not Be True    ${version_changed}
 
 CUP281.101 Capsule Update V2 Failure Screen Wrong GUID (EDK2 UEFI)
@@ -194,7 +192,7 @@ CUP281.101 Capsule Update V2 Failure Screen Wrong GUID (EDK2 UEFI)
     # Populated in CUP002.101
     ${screen}=    Get From Dictionary    ${V2_RESULT_SCREENS}    invalid_guid.cap    default=${NONE}
     IF    $screen is ${None}
-        Skip    CUP281 depends on CUP001. The dependency was not run.
+        Skip    CUP281 depends on CUP002. The dependency was not run.
     END
     IF    '${OPTIONS_LIB}' == 'options-lib_uefi-setup-menu'
         Should Contain    ${screen}    ${WRONG_GUID_CAPSULE_STATUS}
@@ -207,12 +205,13 @@ CUP003.101 Capsule Update with wrong BtG key (EDK2 UEFI)
     [Tags]    semiauto
     Skip If    not ${INTEL_CBNT_SUPPORT}    CUP003.101 not supported on this system
     Skip If    not ${INTEL_CBNT_BOOTGUARD_FUSED}    CUP003.101 not supported on this system
+    ${btg_capsule}=    Get Variable Value    $BTG_CAPSULE_FW_FILE
+    Skip If    $btg_capsule is None    CUP003.101 needs BTG_CAPSULE_FW_FILE
     Power On
     Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
     Login To Linux With Root Privileges
     Check The Update Screen For BtG Error Message    pre=${TRUE}
-    VAR    ${EC_CAPSULE_UPDATE}=    ${FALSE}    scope=SUITE
-    Perform Capsule Update    invalid_btg_signature.cap
+    Stage Capsules And Reboot    invalid_btg_signature.cap
     Check The Update Screen For BtG Error Message
 
 CUP130.101 Verifying BIOS Settings Persistence After Update - PART 1 (EDK2 UEFI)
@@ -242,21 +241,20 @@ CUP150.101 Capsule Update (EDK2 UEFI)
         Manual UI Verification Prompt    @{manual_gui_messages}    prepare=${TRUE}
     END
     ${verify_results_screen}=    Evaluate    ${CAPSULE_UPDATE_V2_SUPPORT} and ${SHOULD_RUN_SEMIAUTO_TESTS}
-    IF    '${EC_CAPSULE_UPDATE_SUPPORT}' == '${TRUE}'
-        VAR    ${EC_CAPSULE_UPDATE}=    ${TRUE}    scope=SUITE
-    END
-    ${status}    ${version_changed}=    Perform Capsule Update And Return Status
+    ${results}    ${version_changed}=    Perform Capsule Update And Return Status
     ...    valid_capsule.cap
-    ...    ec_capsule.cap
     ...    manual_v2_results_screen=${verify_results_screen}
+    Capsule Results Should Be Successful    ${results}
     Should Be True    ${version_changed}
-    IF    ${CAPSULE_DOES_NOT_PERSIST_ACROSS_RESET} and ${CAPSULE_ON_DISK_SUPPORT}
-        Should Contain    ${status}    Firmware Update Succeeded
-    ELSE
-        Should Contain    ${status}    CapsuleMax
-        IF    '${EC_CAPSULE_UPDATE}' != '${TRUE}'
-            Should Not Contain    ${status}    CapsuleLast
-        END
+    # The EC gets its own update: a successful firmware update resets the
+    # platform, and an EC capsule submitted together with it is lost.
+    IF    '${EC_CAPSULE_UPDATE_SUPPORT}' == '${TRUE}'
+        # Set before the update, so the teardown restores the EC even if
+        # the test fails after the EC got updated.
+        VAR    ${EC_CAPSULE_PATCHED}=    ${TRUE}    scope=SUITE
+        ${ec_version}=    Update EC By Capsule    ec_capsule.cap
+        Should Contain    ${ec_version}    ${EC_PATCHED_VERSION}
+        ...    The EC still runs ${ec_version}, the EC capsule was not applied.
     END
 
 CUP151.101 Capsule Update Production Keys (EDK2 UEFI)
@@ -281,12 +279,11 @@ CUP151.101 Capsule Update Production Keys (EDK2 UEFI)
         Manual UI Verification Prompt    @{manual_gui_messages}    prepare=${TRUE}
     END
     ${verify_results_screen}=    Evaluate    ${CAPSULE_UPDATE_V2_SUPPORT} and ${SHOULD_RUN_SEMIAUTO_TESTS}
-    ${status}    ${version_changed}=    Perform Capsule Update And Return Status
+    ${results}    ${version_changed}=    Perform Capsule Update And Return Status
     ...    valid_capsule.cap
-    ...    manual_v2_results_screen=${MANUAL_GUI}
+    ...    manual_v2_results_screen=${verify_results_screen}
+    Capsule Results Should Be Successful    ${results}
     Should Be True    ${version_changed}
-    Should Contain    ${status}    CapsuleMax
-    Should Not Contain    ${status}    CapsuleLast
 
 CUP250.101 Capsule Update Progress Bar - Default Logo (EDK2 UEFI)
     [Documentation]    Verify that the Capsule Update screen looks as expected
@@ -479,11 +476,12 @@ CUP270.101 Automatic ME Disable Works (EDK2 UEFI)
     ...    performed with ME Enabled when the capsule is loaded.
     Skip If    not ${DASHARO_INTEL_ME_MENU_SUPPORT}    CUP270.101 not supported
     Skip If    not ${CAPSULE_UPDATE_V2_SUPPORT}    CUP270.101 not supported
-    Flash Firmware    ${CAPSULE_UPDATE_RC0_FW_FILE_ME_ENABLED}
-    ${status}    ${version_changed}=    Perform Capsule Update And Return Status    valid_capsule.cap    ondisk=${TRUE}
+    Flash Firmware With ME Mode    ${CAPSULE_UPDATE_RC0_FW_FILE_ME_ENABLED}    Enabled
+    ${results}    ${version_changed}=    Perform Capsule Update And Return Status
+    ...    valid_capsule.cap
+    ...    ondisk=${TRUE}
+    Capsule Results Should Be Successful    ${results}
     Should Be True    ${version_changed}
-    Should Contain    ${status}    CapsuleMax
-    Should Not Contain    ${status}    CapsuleLast
 
 CUP300.101 Can replace root key by editing CBFS (EDK2 UEFI)
     [Documentation]    Verify that capsules are authenticated against root key
@@ -539,24 +537,15 @@ CUP300.101 Can replace root key by editing CBFS (EDK2 UEFI)
     Flash Firmware    ${fw_with_customkey}
 
     # Previously "good" capsule is no longer accepted.
-    ${status}    ${version_changed}=    Perform Capsule Update And Return Status
+    ${results}    ${version_changed}=    Perform Capsule Update And Return Status
     ...    valid_capsule.cap
-    IF    ${CAPSULE_DOES_NOT_PERSIST_ACROSS_RESET} and ${CAPSULE_ON_DISK_SUPPORT}
-        Should Contain    ${status}    ${WRONG_KEYS_CAPSULE_ON_DISK_STATUS}
-    ELSE
-        Should Contain    ${status}    ${WRONG_KEYS_CAPSULE_STATUS}
-    END
+    Should Contain    ${results}    status=${WRONG_KEYS_CAPSULE_STATUS}
     Should Not Be True    ${version_changed}
 
     # Previously "bad" capsule now succeeds.
-    ${status}    ${version_changed}=    Perform Capsule Update And Return Status
+    ${results}    ${version_changed}=    Perform Capsule Update And Return Status
     ...    wrong_cert.cap
-    IF    ${CAPSULE_DOES_NOT_PERSIST_ACROSS_RESET} and ${CAPSULE_ON_DISK_SUPPORT}
-        Should Contain    ${status}    Firmware Update Succeeded
-    ELSE
-        Should Contain    ${status}    CapsuleMax
-        Should Not Contain    ${status}    CapsuleLast
-    END
+    Capsule Results Should Be Successful    ${results}
     Should Be True    ${version_changed}
 
 
@@ -570,82 +559,107 @@ Check Platform Fused
         VAR    ${INTEL_CBNT_BOOTGUARD_FUSED}=    ${FALSE}    scope=GLOBAL
         RETURN
     END
+    Power On
     Boot And Login To OS    ${DEFAULT_BOOT_OS_ID}
     Switch To Root User
     ${out_cbmem}=    Execute Command In Terminal    cbmem -1 | grep ME
-    VAR    ${INTEL_CBNT_BOOTGUARD_FUSED}=    Run Keyword And Return Status
-    ...    Should Match Regexp    ${out_cbmem}    FPFs Committed\\s+:\\s+YES\n
-    ...    scope=GLOBAL
+    ${fused}=    Run Keyword And Return Status
+    ...    Should Match Regexp    ${out_cbmem}    FPFs Committed\\s+:\\s+YES\\b
+    VAR    ${INTEL_CBNT_BOOTGUARD_FUSED}=    ${fused}    scope=GLOBAL
+    Log To Console    Boot Guard FPFs committed: ${fused}
     Exit From Root User
 
 Perform Capsule Update And Return Status
-    [Arguments]    ${capsule_file}
-    ...    ${capsule_file_ec}=${FALSE}
-    ...    ${ondisk}=${FALSE}
-    ...    ${manual_v2_results_screen}=${FALSE}
+    [Documentation]    Stages the given capsules (file names in
+    ...    ${DUT_CAPSULE_DIR}) with fwupd, reboots into the update and returns
+    ...    the capsule results recorded by the firmware, plus whether the
+    ...    firmware version changed. A successful update resets the platform
+    ...    before the firmware records a result, so success shows only in the
+    ...    version; rejected capsules are recorded.
+    [Arguments]    @{capsules}    ${ondisk}=${FALSE}    ${manual_v2_results_screen}=${FALSE}
     Power On
     Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
     Login To Linux With Root Privileges
     ${original_bios_version}=    Get BIOS Version Linux    Before update
-    IF    '${EC_CAPSULE_UPDATE}' == '${TRUE}'
-        ${original_ec_version}=    Get EC Version Linux    Before update (EC)
-    END
-    Deploy Uefi Shell    os_logged_in=${TRUE}
-    Perform Capsule Update
-    ...    ${capsule_file}
-    ...    ${capsule_file_ec}
+
+    Stage Capsules And Reboot    @{capsules}
     ...    ondisk=${ondisk}
     ...    manual_v2_results_screen=${manual_v2_results_screen}
 
-    # TODO: Only if Capsule Update reporting is enabled
-    IF    ${CAPSULE_DOES_NOT_PERSIST_ACROSS_RESET} and ${CAPSULE_ON_DISK_SUPPORT}
-        IF    '${INITIAL_DUT_CONNECTION_METHOD}' == 'SSH'
-            Fail    Cannot read logs from Capsule on Disk with SSH connection
-        END
-        # Couple more checkpoints before waiting for capsule update completion
-        Read From Terminal Until    Shell>
-        Read From Terminal Until    Succeed to write ${capsule_file}
-        # Give the capsuel enough time to actually finish the update
-        # On AMD servers where the boot time is long because of PSP, we may not
-        # have enough time to wait for pop-up with default response timeout
-        ${prev_timeout}=    Set DUT Response Timeout    500s
-        ${logs}=    Read From Terminal Until    ENTER to reboot
-        Set DUT Response Timeout    ${prev_timeout}
-        # The ENTER key does not seem to be picked immediately after we read
-        # the "ENTER to reboot" string from the pop-up. Probably because of
-        # the color change of the pop-up on the screen after it is initially
-        # drawn. It likely delays the key polling in firmware and drops the
-        # premature key presses.
-        Sleep    3s
-        Press Key N Times    1    ${ENTER}
-    ELSE
-        Power On
-    END
-
     Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
     Login To Linux With Root Privileges
-    Deploy Uefi Shell    os_logged_in=${TRUE}
-
     ${updated_bios_version}=    Get BIOS Version Linux    After update
-    ${version_changed}=    Run Keyword And Return Status
-    ...    Should Not Be Equal
-    ...    ${original_bios_version}
-    ...    ${updated_bios_version}
+    ${version_changed}=    Evaluate    $original_bios_version != $updated_bios_version
 
-    IF    '${EC_CAPSULE_UPDATE}' == '${TRUE}'
-        ${updated_ec_version}=    Get EC Version Linux    After update (EC)
-        ${version_changed}=    Run Keyword And Return Status
-        ...    Should Not Be Equal
-        ...    ${original_ec_version}
-        ...    ${updated_ec_version}
+    ${results}=    Get Capsule Results
+    RETURN    ${results}    ${version_changed}
+
+Stage Capsules And Reboot
+    [Documentation]    Stages capsules with `fwupdtool install-blob` and
+    ...    reboots into the update. Requires a root shell on the DUT. On
+    ...    platforms with serial console access, waits until the update has
+    ...    finished and the platform has rebooted again.
+    [Arguments]    @{capsules}    ${ondisk}=${FALSE}    ${manual_v2_results_screen}=${FALSE}
+    VAR    @{paths}=    @{EMPTY}
+    FOR    ${capsule}    IN    @{capsules}
+        Append To List    ${paths}    ${DUT_CAPSULE_DIR}/${capsule}
+    END
+    VAR    ${paths}=    @{paths}    separator=${SPACE}
+    # Capsules that do not survive a reset can only be delivered on disk.
+    VAR    ${cod_option}=    ${EMPTY}
+    IF    ${ondisk} or ${CAPSULE_DOES_NOT_PERSIST_ACROSS_RESET}
+        VAR    ${cod_option}=    --require-cod
+    END
+    VAR    ${command}=
+    ...    python3 ${CAPSULE_HELPER} stage ${cod_option}
+    ...    --fwupdtool-args='${FWUPDTOOL_ARGS}' ${paths}; echo "HELPER_RC=$?"
+    ...    separator=${SPACE}
+    ${out}=    Execute Command In Terminal    ${command}    timeout=5m
+    Should Match Regexp    ${out}    (?m)^HELPER_RC=0\\s*$
+    ...    Staging ${capsules} with fwupd failed:\n${out}
+
+    Execute Reboot Command    assume_correct_boot=${TRUE}
+    IF    '${OPTIONS_LIB}' == 'options-lib_uefi-setup-menu'
+        Wait For Capsule Update To Finish    ${capsules}[0]    ${manual_v2_results_screen}
     END
 
-    IF    ${CAPSULE_DOES_NOT_PERSIST_ACROSS_RESET} and ${CAPSULE_ON_DISK_SUPPORT}
-        RETURN    ${logs}    ${version_changed}
+Wait For Capsule Update To Finish
+    [Documentation]    Follows the serial console through the update. The POST
+    ...    screen appears twice: when rebooting into the update, and after the
+    ...    update finishes and the platform resets.
+    [Arguments]    ${capsule}    ${manual_v2_results_screen}=${FALSE}
+    ${prev_timeout}=    Set DUT Response Timeout    ${CAPSULE_UPDATE_TIMEOUT}
+    VAR    ${post_screen_counter}=    ${0}
+    FOR    ${_}    IN RANGE    5
+        ${screen}=    Handle Capsule Update Screens    manual_v2_results_screen=${manual_v2_results_screen}
+        IF    '${TIANOCORE_STRING}' in $screen
+            ${post_screen_counter}=    Evaluate    ${post_screen_counter} + 1
+        END
+        IF    '${V2_RESULT_SCREEN_BOTTOM}' in $screen
+            # For use in tests that verify the UI
+            Set To Dictionary    ${V2_RESULT_SCREENS}    ${capsule}    ${screen}
+        END
+        IF    ${post_screen_counter} == 2    BREAK
     END
+    Set DUT Response Timeout    ${prev_timeout}
 
-    ${logs}=    Get Capsule Update Logs
-    RETURN    ${logs}    ${version_changed}
+Get Capsule Results
+    [Documentation]    Returns the capsule results the firmware recorded since
+    ...    the last staging, one `RESULT` line per processed firmware capsule.
+    ...    fwupd's splash screen capsules are reported as `UX` lines and left
+    ...    out. Fails if the firmware recorded nothing at all.
+    ${out}=    Execute Command In Terminal    python3 ${CAPSULE_HELPER} results
+    Should Match Regexp    ${out}    (?m)^(RESULT|UX) Capsule
+    ...    The firmware recorded no capsule result, so the capsules were never processed. Helper output:\n${out}
+    ${results}=    Get Lines Matching Regexp    ${out}    RESULT .*
+    RETURN    ${results}
+
+Capsule Results Should Be Successful
+    [Documentation]    Fails if the firmware rejected any firmware capsule. The
+    ...    version check in the tests confirms the update itself.
+    [Arguments]    ${results}
+    ${failed}=    Get Lines Matching Regexp    ${results}    (?!.*status=Success).+
+    Should Be Empty    ${failed}    The firmware rejected capsules:\n${failed}
 
 Check The Update Screen For BtG Error Message
     [Arguments]    ${pre}=${FALSE}
@@ -673,32 +687,6 @@ Get Key To Press
     Log    Found digit: ${digit}
     RETURN    ${digit}
 
-Extract BIOS Version
-    [Arguments]    ${text}
-    ${lines}=    Split To Lines    ${text}
-    VAR    ${bios_version}=    None
-    FOR    ${line}    IN    @{lines}
-        IF    'BIOS Version' in '${line}'
-            VAR    ${bios_version}=    ${line}
-        END
-    END
-    IF    '${bios_version}' == 'None'
-        FOR    ${line}    IN    @{lines}
-            IF    'BIOSVersion' in '${line}'
-                VAR    ${bios_version}=    ${line}
-            END
-        END
-    END
-
-    RETURN    ${bios_version}
-
-Get BIOS Version
-    [Arguments]    ${label}
-    ${out}=    Execute UEFI Shell Command    smbiosview -t 0
-    ${bios_version}=    Extract BIOS Version    ${out}
-    Log To Console    \n[${label}] ${bios_version}
-    RETURN    ${bios_version}
-
 Get BIOS Version Linux
     [Arguments]    ${label}
     ${bios_version}=    Get Firmware Version From Dmidecode
@@ -710,101 +698,6 @@ Get EC Version Linux
     ${ec_version}=    Get EC Firmware Version From Dmidecode
     Log To Console    \n[${label}] ${ec_version}
     RETURN    ${ec_version}
-
-Prepare Capsule Shell Workspace
-    Execute Command In Terminal    rm -rf ${CAPSULE_UPDATE_SHELL_DIR}
-    Execute Command In Terminal    mkdir -p ${CAPSULE_UPDATE_SHELL_DIR}
-    Execute Command In Terminal    chmod 755 ${CAPSULE_UPDATE_SHELL_DIR}
-
-Copy Capsule Files To Shell Workspace
-    Log To Console    Staging capsule files at ${CAPSULE_UPDATE_SHELL_DIR}
-    # Logic
-    Send File To DUT
-    ...    dasharo-stability/capsule-update-files/CapsuleApp.efi
-    ...    ${UEFI_SHELL_BOOT_DIR}/CapsuleApp.efi
-    Send File To DUT
-    ...    dasharo-stability/capsule-update-files/capsule-update-startup.nsh
-    ...    ${UEFI_SHELL_BOOT_DIR}/startup.nsh
-    # Variables
-    Send File To DUT    dasharo-stability/capsule-update-files/variable_capsule_file.nsh
-    ...    ${CAPSULE_UPDATE_SHELL_DIR}/variable_capsule_file.nsh
-    Send File To DUT    dasharo-stability/capsule-update-files/variable_step.nsh
-    ...    ${CAPSULE_UPDATE_SHELL_DIR}/variable_step.nsh
-    Send File To DUT    dasharo-stability/capsule-update-files/variable_ec_update.nsh
-    ...    ${CAPSULE_UPDATE_SHELL_DIR}/variable_ec_update.nsh
-
-    # Capsules
-    Send File To DUT    ${CAPSULE_FW_FILE}    ${CAPSULE_UPDATE_SHELL_DIR}/valid_capsule.cap
-    Send File To DUT    ${WRONG_KEYS_CAP}    ${CAPSULE_UPDATE_SHELL_DIR}/wrong_cert.cap
-    Send File To DUT    ${INVALID_GUID_CAP}    ${CAPSULE_UPDATE_SHELL_DIR}/invalid_guid.cap
-    ${tmp}=    Get Variable Value    $BTG_CAPSULE_FW_FILE
-    IF    $tmp is not None
-        Send File To DUT
-        ...    ./dl-cache/edk2/${BTG_CAPSULE_FW_FILE}
-        ...    ${CAPSULE_UPDATE_SHELL_DIR}/invalid_btg_signature.cap
-    END
-    IF    '${EC_CAPSULE_UPDATE_SUPPORT}' == '${TRUE}'
-        Send File To DUT    dasharo-stability/capsule-update-files/variable_capsule_file_ec.nsh
-        ...    ${CAPSULE_UPDATE_SHELL_DIR}/variable_capsule_file_ec.nsh
-        # Send EC capsule with patched version
-        Send File To DUT    ${VER_PATCH_EC_CAP}    ${CAPSULE_UPDATE_SHELL_DIR}/ec_capsule.cap
-        # Send original EC capsule to be applied on teardown
-        Send File To DUT    ${CAPSULE_UPDATE_EC_FW_FILE}    ${CAPSULE_UPDATE_SHELL_DIR}/ec_capsule_unpatched.cap
-    END
-
-Perform Capsule Update
-    [Arguments]    ${capsule_file}    ${capsule_file_ec}    ${ondisk}=${FALSE}    ${manual_v2_results_screen}=${FALSE}
-    # Submit capsule to firmware without an automatic reset and verify that it
-    # was accepted without error
-    VAR    ${capsule_fs_path}=    ${capsule_file}
-    VAR    ${capsule_ec_fs_path}=    ${capsule_file_ec}
-    Set Startup Nsh Variable    capsule_file    ${capsule_fs_path}
-    Set Startup Nsh Variable    step    0
-
-    IF    '${EC_CAPSULE_UPDATE}' == '${TRUE}'
-        Set Startup Nsh Variable    capsule_file_ec    ${capsule_ec_fs_path}
-        Set Startup Nsh Variable    ec_update    1
-    ELSE
-        Set Startup Nsh Variable    ec_update    0
-    END
-    # Use capsule on disk when explicitly requested, or when capsules do not
-    # survive resets and on-disk is supported (otherwise the capsule will likely
-    # fail, which is the desired outcome on such platforms).
-    IF    ${ondisk} or (${CAPSULE_DOES_NOT_PERSIST_ACROSS_RESET} and ${CAPSULE_ON_DISK_SUPPORT})
-        Set Startup Nsh Variable    ondisk    1
-    ELSE
-        Set Startup Nsh Variable    ondisk    0
-    END
-    Set Nextboot Bootentry    ${CAPSULE_UPDATE_SHELL_BOOTENTRY_NAME}
-    Execute Reboot Command    assume_correct_boot=${True}
-    # Capsule on Disk may halt on pop-up if an error occurs do not attempt to boot OS
-    IF    ${CAPSULE_DOES_NOT_PERSIST_ACROSS_RESET} and ${CAPSULE_ON_DISK_SUPPORT}
-        RETURN
-    END
-    # uefi shell runs and reboots the platform
-    IF    '${OPTIONS_LIB}' == 'options-lib_uefi-setup-menu'
-        # Depending on: Serial Console support, V2 capsules support, whether FUM confirmation is used
-        # different screens might appear on serial after the reboot.
-        # Instead of configuring a strict sequence, we will handle any screen that
-        # appears until the update is finished.
-
-        # The POST screen has to appear 2 times:
-        # 1. Directly after the reboot, it should be ignored as UEFI Shell is selected as BootNext and will boot after timeout
-        #    The CapsuleApp will then start immediately without a POST screen after UEFI Shell reboots the system.
-        # 2. After the update finally finishes the DUT is rebooted and we are ready to continue.
-        VAR    ${post_screen_counter}=    0
-        FOR    ${_}    IN RANGE    5
-            ${screen}=    Handle Capsule Update Screens    manual_v2_results_screen=${manual_v2_results_screen}
-            IF    '${TIANOCORE_STRING}' in $screen
-                ${post_screen_counter}=    Evaluate    ${post_screen_counter} + 1
-            END
-            IF    '${V2_RESULT_SCREEN_BOTTOM}' in $screen
-                # For use in tests that verify the UI
-                Set To Dictionary    ${V2_RESULT_SCREENS}    ${capsule_file}    ${screen}
-            END
-            IF    ${post_screen_counter} == 2    BREAK
-        END
-    END
 
 Handle Capsule Update Screens
     [Arguments]    ${expect_fum}=${FALSE}    ${manual_v2_results_screen}=${FALSE}
@@ -836,6 +729,9 @@ Handle Capsule Update Screens
         IF    ${manual_v2_results_screen}
             Execute Manual Step    message=Note the result screen
         END
+        # The ENTER key is not picked up immediately after the result screen
+        # is drawn, likely because the firmware is still redrawing it.
+        Sleep    3s
         Press Enter
     END
     RETURN    ${out}
@@ -870,32 +766,48 @@ Get File Name Without Extension
     ${result}=    Get From List    ${name_parts}    0
     RETURN    ${result}
 
+File Should Be A Capsule
+    [Documentation]    Fails unless ${path} is a UEFI capsule. A capsule
+    ...    starts with an EFI_CAPSULE_HEADER, whose CapsuleImageSize (offset 24)
+    ...    is the size of the whole file.
+    [Arguments]    ${path}    ${name}
+    OperatingSystem.File Should Exist    ${path}    ${name} does not point to a file: "${path}"
+    ${rc}=    Run And Return Rc
+    ...    test "$(od -An -tu4 -j24 -N4 '${path}' | tr -d ' ')" = "$(stat -c %s '${path}')"
+    Should Be Equal As Integers    ${rc}    0
+    ...    ${name} is not a UEFI capsule: "${path}". Pass the .cap file (a .cab is an fwupd cabinet that contains it).
+
+Get Required File From Environment
+    [Arguments]    ${name}
+    ${path}=    Get Environment Variable    ${name}    default=${EMPTY}
+    Should Not Be Empty    ${path}    The ${name} environment variable is not set.
+    OperatingSystem.File Should Exist    ${path}    ${name} does not point to a file: "${path}"
+    RETURN    ${path}
+
 Ensure Capsule Files Are Present
-    [Documentation]    Validates that all required capsule files exist and sets up suite variables for V2 capsule testing.
+    [Documentation]    Validates that all required firmware files exist before
+    ...    anything is flashed, and prepares the derived test capsules.
+    ${fw_file}=    Get Variable Value    $FW_FILE
+    Should Not Be Equal    ${fw_file}    ${NONE}
+    ...    FW_FILE is not set. The suite flashes it back at the end, so it is required.
+    OperatingSystem.File Should Exist    ${fw_file}    FW_FILE does not point to a file: "${fw_file}"
 
-    Variable Should Exist
-    ...    ${CAPSULE_FW_FILE}
-    ...    capsule_fw_file parameter missing. Please add: -v capsule_fw_file:<capsule_to_be_tested>.cap to the robot command line and try again.
-    OperatingSystem.File Should Exist
-    ...    ${CAPSULE_FW_FILE}
-    ...    capsule_fw_file parameter incorrect. Please add: -v capsule_fw_file:<capsule_to_be_tested>.cap to the robot command line and try again.
+    ${capsule}=    Get Variable Value    $CAPSULE_FW_FILE
+    Should Not Be Equal    ${capsule}    ${NONE}
+    ...    CAPSULE_FW_FILE is not set. Pass the capsule to test with: -v capsule_fw_file:<capsule>.cap
+    File Should Be A Capsule    ${CAPSULE_FW_FILE}    CAPSULE_FW_FILE
 
-    ${rc0}=    Get Environment Variable    name=CAPSULE_UPDATE_RC0_FW_FILE
+    ${rc0}=    Get Required File From Environment    CAPSULE_UPDATE_RC0_FW_FILE
     VAR    ${CAPSULE_UPDATE_RC0_FW_FILE}=    ${rc0}    scope=SUITE
-    OperatingSystem.File Should Exist
-    ...    ${CAPSULE_UPDATE_RC0_FW_FILE}
-    ...    CAPSULE_UPDATE_RC0_FW_FILE env variable does not point to a file! CAPSULE_UPDATE_RC0_FW_FILE="${CAPSULE_UPDATE_RC0_FW_FILE}"
 
     IF    ${CAPSULE_UPDATE_V2_SUPPORT}
         Ensure V2 Capsule Key Variables Are Set
     END
 
     IF    '${EC_CAPSULE_UPDATE_SUPPORT}' == '${TRUE}'
-        ${ec_capsule}=    Get Environment Variable    name=CAPSULE_UPDATE_EC_FW_FILE
+        ${ec_capsule}=    Get Required File From Environment    CAPSULE_UPDATE_EC_FW_FILE
+        File Should Be A Capsule    ${ec_capsule}    CAPSULE_UPDATE_EC_FW_FILE
         VAR    ${CAPSULE_UPDATE_EC_FW_FILE}=    ${ec_capsule}    scope=SUITE
-        OperatingSystem.File Should Exist
-        ...    ${CAPSULE_UPDATE_EC_FW_FILE}
-        ...    CAPSULE_UPDATE_EC_FW_FILE env variable does not point to a file! CAPSULE_UPDATE_EC_FW_FILE="${CAPSULE_UPDATE_EC_FW_FILE}"
     ELSE
         VAR    ${CAPSULE_UPDATE_EC_FW_FILE}=    ${EMPTY}    scope=SUITE
     END
@@ -940,30 +852,33 @@ Ensure Derived Capsule Files Are Present
     ...    generating them via capsule_update_tests.sh if not already present.
     [Arguments]    ${capsule_for_decoding}    ${base_rom}    ${ec_capsule}=${EMPTY}
     ${file_name}=    Get File Name Without Extension    ${capsule_for_decoding}
-    ${f1}=    Run Keyword And Return Status
-    ...    OperatingSystem.File Should Exist    ./dl-cache/edk2/${file_name}_wrong_cert.cap
-    ${f2}=    Run Keyword And Return Status
-    ...    OperatingSystem.File Should Exist    ./dl-cache/edk2/${file_name}_invalid_guid.cap
-    ${f3}=    Run Keyword And Return Status
-    ...    OperatingSystem.File Should Exist    ./dl-cache/edk2/${file_name}.sha256
-
-    ${actual_hash}=    Run    sha256sum ${capsule_for_decoding} | cut -d' ' -f1
-    VAR    ${cache_valid}=    ${FALSE}
-    IF    ${f3}
-        ${cached_hash}=    OperatingSystem.Get File    ./dl-cache/edk2/${file_name}.sha256
-        ${cache_valid}=    Run Keyword And Return Status
-        ...    Should Contain    ${cached_hash}    ${actual_hash}
-    END
-
     VAR    ${WRONG_KEYS_CAP}=    ./dl-cache/edk2/${file_name}_wrong_cert.cap    scope=SUITE
     VAR    ${INVALID_GUID_CAP}=    ./dl-cache/edk2/${file_name}_invalid_guid.cap    scope=SUITE
-    IF    not ${f1} or not ${f2} or not ${cache_valid}
-        Run    ./scripts/capsules/capsule_update_tests.sh ${capsule_for_decoding}
-        OperatingSystem.Create File    ./dl-cache/edk2/${file_name}.sha256    ${actual_hash}
+    VAR    ${hash_file}=    ./dl-cache/edk2/${file_name}.sha256
+
+    ${wrong_keys_cached}=    Run Keyword And Return Status
+    ...    OperatingSystem.File Should Exist    ${WRONG_KEYS_CAP}
+    ${invalid_guid_cached}=    Run Keyword And Return Status
+    ...    OperatingSystem.File Should Exist    ${INVALID_GUID_CAP}
+    ${actual_hash}=    Run    sha256sum '${capsule_for_decoding}' | cut -d' ' -f1
+    ${cached_hash}=    Run    cat '${hash_file}' 2>/dev/null
+    IF    not ${wrong_keys_cached} or not ${invalid_guid_cached} or $cached_hash != $actual_hash
+        ${rc}    ${out}=    Run And Return Rc And Output
+        ...    ./scripts/capsules/capsule_update_tests.sh '${capsule_for_decoding}'
+        Should Be Equal As Integers    ${rc}    0
+        ...    Failed to generate the wrong-key and wrong-GUID capsules from ${capsule_for_decoding}:\n${out}
+        OperatingSystem.File Should Exist    ${WRONG_KEYS_CAP}
+        OperatingSystem.File Should Exist    ${INVALID_GUID_CAP}
+        OperatingSystem.Create File    ${hash_file}    ${actual_hash}
     END
+
     IF    '${ec_capsule}' != '${EMPTY}'
-        Run    ./scripts/capsules/capsule_ec_version_patch.sh ${ec_capsule} 2137-21-37_dasharo
+        ${rc}    ${out}=    Run And Return Rc And Output
+        ...    ./scripts/capsules/capsule_ec_version_patch.sh '${ec_capsule}' ${EC_PATCHED_VERSION}
+        Should Be Equal As Integers    ${rc}    0
+        ...    Failed to patch the EC version in ${ec_capsule}:\n${out}
         VAR    ${VER_PATCH_EC_CAP}=    ec_ver.cap    scope=SUITE
+        File Should Be A Capsule    ${VER_PATCH_EC_CAP}    The patched EC capsule
     END
 
     IF    ${DASHARO_INTEL_ME_MENU_SUPPORT}
@@ -984,21 +899,22 @@ Ensure Derived Capsule Files Are Present
     END
 
 Ensure BtG Testing Capsule Is Present
-    IF    ${INTEL_CBNT_BOOTGUARD_FUSED}
-        Variable Should Exist
-        ...    ${BTG_CAPSULE_FW_FILE}
-        ...    btg_capsule_fw_file parameter missing. Please add: -v btg_capsule_fw_file:<capsule_to_be_tested>.cap to the robot command line and try again.
-
-        OperatingSystem.File Should Exist
-        ...    ${BTG_CAPSULE_FW_FILE}
-        ...    btg_capsule_fw_file parameter incorrect. Please add: -v btg_capsule_fw_file:<capsule_to_be_tested>.cap to the robot command line and try again.
+    [Documentation]    CUP003 needs a capsule signed with a different BtG key.
+    ...    Only fused platforms run it, and it is skipped if none is given.
+    IF    not ${INTEL_CBNT_BOOTGUARD_FUSED}    RETURN
+    ${btg_capsule}=    Get Variable Value    $BTG_CAPSULE_FW_FILE
+    IF    $btg_capsule is None
+        Log    The platform is fused, but BTG_CAPSULE_FW_FILE is not set. CUP003 will be skipped.    WARN
+        RETURN
     END
+    File Should Be A Capsule    ${BTG_CAPSULE_FW_FILE}    BTG_CAPSULE_FW_FILE
 
 Display Preparation Instructions
     VAR    ${msg}=    To run tests you need to set a couple environment variables:
-    ...    1. FW_FILE contains path to the `.rom` file of tested release
+    ...    1. FW_FILE contains path to the `.rom` file of tested release.
+    ...    ${T}It is flashed back when the suite ends.
     ...    2. CAPSULE_FW_FILE contains path to the `.cap` file with the same
-    ...    ${T}firmware version as FW_FILE
+    ...    ${T}firmware version as FW_FILE (not the `.cab`)
     ...    3. CAPSULE_UPDATE_RC0_FW_FILE contains path to a `.rom` file with
     ...    ${T}either a lower RC version, or to the RC0 rom in case of first RC that
     ...    ${T}supports capsule updates
@@ -1006,6 +922,12 @@ Display Preparation Instructions
     ...    If the DUT supports EC capsule updates you additionally need to set:
     ...    4. CAPSULE_UPDATE_EC_FW_FILE which contains path to the `.cap` file
     ...    ${T}with EC firmware.
+    ...    ${EMPTY}
+    ...    On Boot Guard fused platforms, CUP003 also needs BTG_CAPSULE_FW_FILE:
+    ...    ${T}a `.cap` signed with a different Boot Guard key.
+    ...    ${EMPTY}
+    ...    The DUT's default OS needs python3 and fwupd (fwupdtool). Capsules are
+    ...    staged with `fwupdtool install-blob`.
     ...    ${EMPTY}
     ...    To test V2 Capsules, there are two paths depending whether the production
     ...    firmware is available:
@@ -1041,6 +963,52 @@ Prepare For Logo Persistence Test
 
     VAR    ${BASE_FW_FILE_NO_LOGO}=    ${BASE_FW_FILE}    scope=SUITE
     VAR    ${BASE_FW_FILE}=    ${CUSTOM_LOGO_RC0_FW_FILE}    scope=SUITE
+
+Flash Base Firmware
+    [Documentation]    Flashes the firmware the capsule updates start from,
+    ...    with ME disabled (HAP) where the platform has the ME menu. On DCU
+    ...    platforms the DUT's ME mode is saved first, for the teardown.
+    IF    ${DASHARO_INTEL_ME_MENU_SUPPORT} and '${OPTIONS_LIB}' == 'options-lib_dcu'
+        Power On
+        Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
+        ${me_mode}=    Get UEFI Option    MeMode
+        VAR    ${ORIGINAL_ME_MODE}=    ${me_mode}    scope=SUITE
+    END
+    # Set first: even a partial flash has to be undone by the teardown.
+    VAR    ${BASE_FW_FLASHED}=    ${TRUE}    scope=SUITE
+    Flash Firmware With ME Mode    ${BASE_FW_FILE}    Disabled (HAP)
+
+Flash Firmware With ME Mode
+    [Documentation]    Flashes ${fw_file} and makes sure ME runs in ${me_mode}.
+    ...    The ROMs already carry MeMode, but on DCU platforms flashing restores
+    ...    the DUT's own SMMSTORE (to keep the boot order), which overrides it.
+    ...    There, MeMode is set on the DUT after flashing and then verified.
+    [Arguments]    ${fw_file}    ${me_mode}
+    Flash Firmware    ${fw_file}
+    IF    not ${DASHARO_INTEL_ME_MENU_SUPPORT} or '${OPTIONS_LIB}' != 'options-lib_dcu'
+        RETURN
+    END
+    Set UEFI Option    MeMode    ${me_mode}
+    Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
+    Login To Linux
+    Switch To Root User
+    ${actual}=    Check ME Out
+    Log To Console    ME state after flashing: ${actual}
+    IF    '${me_mode}' == 'Enabled'
+        Should Be Equal    ${actual}    Enabled
+        ...    ME should be enabled after flashing, but it is ${actual}.
+    ELSE
+        Should Start With    ${actual}    Disabled
+        ...    ME should be disabled (${me_mode}) after flashing, but it is ${actual}.
+    END
+
+Restore Firmware
+    [Documentation]    Teardown: flashes FW_FILE back and restores the ME mode
+    ...    the DUT had before the suite.
+    Flash Firmware    ${FW_FILE}
+    IF    $ORIGINAL_ME_MODE is not None
+        Set UEFI Option    MeMode    ${ORIGINAL_ME_MODE}
+    END
 
 Get System Values
     IF    ${TESTS_IN_UBUNTU_SUPPORT}
@@ -1083,18 +1051,39 @@ Get Windows System Values
     VAR    ${${var_uuid}}=    ${uuid}    scope=SUITE
 
 Upload Required Files
+    [Documentation]    Copies the helper and all test capsules to
+    ...    ${DUT_CAPSULE_DIR} and checks the DUT has what the helper needs.
     Power On
     Boot And Login To OS    ${DEFAULT_BOOT_OS_ID}
     Switch To Root User
-    ${tmp}=    Get Variable Value    $BTG_CAPSULE_FW_FILE
-    IF    $tmp is not None
-        ${btg_caps_filename}=    Get File Name Without Extension    ${BTG_CAPSULE_FW_FILE}
-        Send File To Dut    ${BTG_CAPSULE_FW_FILE}    /root/${btg_caps_filename}.cap
-        Execute Command In Terminal    export BTG_CAPSULE_FW_FILE=/root/${btg_caps_filename}.cap
-    END
+    # The previous, UEFI Shell based version of this suite left a
+    # startup.nsh on the ESP that would run capsule updates whenever a UEFI
+    # Shell boots.
+    Execute Command In Terminal
+    ...    rm -rf /boot/efi/capsule_testing /boot/efi/startup.nsh /boot/efi/CapsuleApp.efi
+    Execute Command In Terminal    rm -rf ${DUT_CAPSULE_DIR} && mkdir -p ${DUT_CAPSULE_DIR}
 
-    Prepare Capsule Shell Workspace
-    Copy Capsule Files To Shell Workspace
+    Execute Command In Terminal Should Succeed
+    ...    command -v python3
+    ...    err_msg=python3 is missing on the DUT. It runs capsule-helper.py.
+    Execute Command In Terminal Should Succeed
+    ...    command -v fwupdtool || test -x /usr/libexec/fwupd/fwupdtool
+    ...    err_msg=fwupdtool is missing on the DUT. Install fwupd.
+
+    Send File To DUT    dasharo-stability/capsule-update-files/capsule-helper.py    ${CAPSULE_HELPER}
+    Send File To DUT    ${CAPSULE_FW_FILE}    ${DUT_CAPSULE_DIR}/valid_capsule.cap
+    Send File To DUT    ${WRONG_KEYS_CAP}    ${DUT_CAPSULE_DIR}/wrong_cert.cap
+    Send File To DUT    ${INVALID_GUID_CAP}    ${DUT_CAPSULE_DIR}/invalid_guid.cap
+    ${btg_capsule}=    Get Variable Value    $BTG_CAPSULE_FW_FILE
+    IF    ${INTEL_CBNT_BOOTGUARD_FUSED} and $btg_capsule is not None
+        Send File To DUT    ${BTG_CAPSULE_FW_FILE}    ${DUT_CAPSULE_DIR}/invalid_btg_signature.cap
+    END
+    IF    '${EC_CAPSULE_UPDATE_SUPPORT}' == '${TRUE}'
+        # EC capsule with a patched version, so the update is visible
+        Send File To DUT    ${VER_PATCH_EC_CAP}    ${DUT_CAPSULE_DIR}/ec_capsule.cap
+        # Original EC capsule, applied by the teardown
+        Send File To DUT    ${CAPSULE_UPDATE_EC_FW_FILE}    ${DUT_CAPSULE_DIR}/ec_capsule_unpatched.cap
+    END
 
 Prepare For ROMHOLE Persistence Test
     [Documentation]    This is a part which works only on MSI platforms.
@@ -1120,41 +1109,6 @@ Get Firmware Serial Number (Windows)
     VAR    ${var}=    ${serial}[-1]
     ${var}=    Strip String    ${var}
     RETURN    ${var}
-
-Get Capsule Update Logs
-    [Documentation]    Gets the capsule update logs from CapsuleApp.efi -S
-    # Submit capsule to firmware without an automatic reset and verify that it
-    # was accepted without error
-    Set Startup Nsh Variable    step    1
-    Set Nextboot Bootentry    ${CAPSULE_UPDATE_SHELL_BOOTENTRY_NAME}
-    Execute Reboot Command    assume_correct_boot=${True}
-    IF    '${OPTIONS_LIB}' == 'options-lib_uefi-setup-menu'
-        Read From Terminal Until    ${TIANOCORE_STRING}
-    END
-    Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
-    Login To Linux With Root Privileges
-    VAR    ${logs_path}=    ${CAPSULE_UPDATE_SHELL_DIR}/logs.txt
-
-    # There are some sync issues with this file.
-    # Might be that the partition is not fully mounted immediately after logging in,
-    # or a dirty bit might have been set in FAT32.
-    Execute Command In Terminal    until mountpoint -q /boot/efi; do sleep 1; done
-
-    # UEFI Shell uses UTF-16LE and SSHLibrary will panic if the file is read
-    # to the terminal in this form.
-    # The UTF BOM bytes (EF BB FB) can be misinterpreted by the RF telnet library.
-    # They need to be stripped from the output
-    ${logs}=    Execute Command In Terminal    iconv -f UTF-16LE -t UTF-8 ${logs_path} | sed '1s/^\\xef\\xbb\\xbf//'
-    RETURN    ${logs}
-
-Set Startup Nsh Variable
-    [Documentation]    The variables that control the startup.nsh script
-    ...    are written to files located in the EFI shell workspace.
-    [Arguments]    ${name}    ${value}
-    ${variable_name}=    Convert To Upper Case    ${name}
-    ${file_name}=    Convert To Lower Case    ${name}
-    VAR    ${target}=    ${CAPSULE_UPDATE_SHELL_DIR}/variable_${file_name}.nsh
-    Execute Command In Terminal    echo "set ${variable_name} ${value}" > '${target}' && sync
 
 Manual UI Verification Prompt
     [Arguments]    @{messages}    ${prepare}=${False}
@@ -1215,26 +1169,38 @@ Resign Vboot Firmware With Temporary Keys
 
     Run    mv ${tmp_fw_image} ${in_fw_image}
 
-Update To Original EC By Capsule
-    [Documentation]    Performs a capsule update to the original EC firmware.
-    ...    Needs the original (unpatched) EC capsule file.
-    [Arguments]    ${capsule_file_ec}
+Update EC By Capsule
+    [Documentation]    Updates the EC with ${capsule} (a file name in
+    ...    ${DUT_CAPSULE_DIR}) on its own and returns the EC version afterwards.
+    ...    Fails if the firmware rejected the capsule.
+    [Arguments]    ${capsule}
     Power On
     Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
     Login To Linux With Root Privileges
-    ${original_ec_version}=    Get EC Version Linux    Before update
+    Get EC Version Linux    Before EC update
+    Stage Capsules And Reboot    ${capsule}
 
-    Perform Capsule Update
-    ...    ${EMPTY}
-    ...    ${capsule_file_ec}
-
-    # Wait for update to finish
+    # The EC update can leave the platform powered off
     Sleep    30
     Power On
     Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
     Login To Linux With Root Privileges
-    ${updated_ec_version}=    Get EC Version Linux    After update
+    ${results}=    Get Capsule Results
+    Capsule Results Should Be Successful    ${results}
+    ${ec_version}=    Get EC Version Linux    After EC update
+    RETURN    ${ec_version}
 
-    Should Not Be Equal
-    ...    ${original_ec_version}
-    ...    ${updated_ec_version}
+Update To Original EC By Capsule
+    [Documentation]    Restores the original EC firmware with a capsule update,
+    ...    if the DUT still runs the EC firmware patched by CUP150.
+    Power On
+    Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
+    Login To Linux With Root Privileges
+    ${ec_version}=    Get EC Version Linux    Before EC restore
+    IF    '${EC_PATCHED_VERSION}' not in $ec_version
+        Log    The EC does not run the patched test firmware, nothing to restore.
+        RETURN
+    END
+    ${restored_ec_version}=    Update EC By Capsule    ec_capsule_unpatched.cap
+    Should Not Contain    ${restored_ec_version}    ${EC_PATCHED_VERSION}
+    ...    The original EC firmware was not restored.

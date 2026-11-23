@@ -79,17 +79,31 @@ EOF
 }
 
 # Take the JSON produced by --decode, add signing certificates and encode it.
+# decode_prefix is the --output of that --decode: the embedded drivers it
+# extracted next to the JSON have to go back into the new capsule, because the
+# firmware loads the EC update driver from the capsule itself.
 re_encode() {
     local decoded_json="$1"
     local out_cap="$2"
+    local decode_prefix="$3"
     local json="${decoded_json%.json}_new.json"
+    local drivers
 
+    mapfile -t drivers < <(ls -1v "$decode_prefix".EmbeddedDriver.*.efi 2>/dev/null)
+    echo "Embedded drivers: ${#drivers[@]}"
+
+    # --decode writes "Dependencies": "None" for capsules without a depex,
+    # which --encode then rejects as an invalid expression.
     jq --arg s "$SIGN_CERT" --arg o "$SUB_CERT" --arg r "$ROOT_CERT" '
         .Payloads[0] += {
             OpenSslSignerPrivateCertFile: $s,
             OpenSslOtherPublicCertFile:   $o,
             OpenSslTrustedPublicCertFile: $r
-        }' "$decoded_json" > "$json"
+        }
+        | if .Payloads[0].Dependencies == "None"
+          then .Payloads[0] |= del(.Dependencies) else . end
+        | .EmbeddedDrivers = ($ARGS.positional | map({Driver: .}))' \
+        "$decoded_json" --args "${drivers[@]}" > "$json"
 
     $GEN_CAPSULE --encode --capflag PersistAcrossReset \
         --json-file "$json" --output "$out_cap"
@@ -103,16 +117,16 @@ if is_capsule "$outer_payload"; then
     echo "Capsule V2 mode (nested capsules)"
     $GEN_CAPSULE --decode "$outer_payload" --output "$work/inner"
     patch_ec_version "$(jq -r '.Payloads[0].Payload' "$work/inner.json")"
-    re_encode "$work/inner.json" "$work/inner_new.cap"
+    re_encode "$work/inner.json" "$work/inner_new.cap" "$work/inner"
 
     # Point the outer capsule at the rebuilt inner one
     jq --arg p "$work/inner_new.cap" '.Payloads[0].Payload = $p' \
         "$work/outer.json" > "$work/outer_patched.json"
-    re_encode "$work/outer_patched.json" "$output"
+    re_encode "$work/outer_patched.json" "$output" "$work/outer"
 else
     echo "Legacy capsule mode"
     patch_ec_version "$outer_payload"
-    re_encode "$work/outer.json" "$output"
+    re_encode "$work/outer.json" "$output" "$work/outer"
 fi
 
 echo "Output file: $output"
