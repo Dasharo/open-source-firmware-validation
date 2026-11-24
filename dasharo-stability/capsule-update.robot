@@ -612,7 +612,7 @@ Perform Capsule Update And Return Status
     ${updated_bios_version}=    Get BIOS Version Linux    After update
     ${version_changed}=    Evaluate    $original_bios_version != $updated_bios_version
 
-    ${results}=    Get Capsule Results
+    ${results}=    Get Capsule Results    required=${{not $ec_update}}
     RETURN    ${results}    ${version_changed}
 
 Stage Capsules And Reboot
@@ -668,10 +668,19 @@ Get Capsule Results
     [Documentation]    Returns the capsule results the firmware recorded since
     ...    the last staging, one `RESULT` line per processed firmware capsule.
     ...    fwupd's splash screen capsules are reported as `UX` lines and left
-    ...    out. Fails if the firmware recorded nothing at all.
+    ...    out. Fails if the firmware recorded nothing at all, unless
+    ...    ${required} is false: an EC update can power the platform off before
+    ...    any result is recorded, so the caller checks the EC version instead.
+    [Arguments]    ${required}=${TRUE}
     ${out}=    Execute Command In Terminal    python3 ${CAPSULE_HELPER} results
-    Should Match Regexp    ${out}    (?m)^(RESULT|UX) Capsule
-    ...    The firmware recorded no capsule result, so the capsules were never processed. Helper output:\n${out}
+    ${recorded}=    Run Keyword And Return Status
+    ...    Should Match Regexp    ${out}    (?m)^(RESULT|UX) Capsule
+    IF    not ${recorded} and ${required}
+        Fail    The firmware recorded no capsule result, so the capsules were never processed. Helper output:\n${out}
+    ELSE IF    not ${recorded}
+        Log    The firmware recorded no capsule result, relying on the version check. Helper output:\n${out}
+        ...    WARN
+    END
     ${results}=    Get Lines Matching Regexp    ${out}    RESULT .*
     RETURN    ${results}
 
@@ -1206,7 +1215,7 @@ Update EC By Capsule
     Power On
     Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
     Login To Linux With Root Privileges
-    ${results}=    Get Capsule Results
+    ${results}=    Get Capsule Results    required=${FALSE}
     Capsule Results Should Be Successful    ${results}
     ${ec_version}=    Get EC Version Linux    After EC update
     RETURN    ${ec_version}
