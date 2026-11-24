@@ -273,5 +273,41 @@ class TestLibsRules(unittest.TestCase):
         )
 
 
+class TestRepositoryRules(unittest.TestCase):
+    """
+    The rules CI uses, run against the files in this repository. Run from the
+    repository root.
+    """
+
+    with open("scripts/ci/regression-scope/configs/pr-regression-rules.json") as f:
+        rules = json.load(f)["rules"]
+
+    def test_suite_and_its_support_files(self):
+        changed_files = [
+            "dasharo-stability/capsule-update-files/capsule-helper.py",
+            "dasharo-stability/capsule-update.robot",
+        ]
+        parser = ParserManager(TestRepositoryRules.rules, changed_files)
+        parser.parse()
+        self.assertEqual(parser.files(), ["dasharo-stability/capsule-update.robot"])
+        self.assertEqual(
+            parser.commands(),
+            [["scripts/run.sh", "dasharo-stability/capsule-update.robot"]],
+        )
+
+    def test_support_file_only(self):
+        changed_files = ["dasharo-stability/capsule-update-files/capsule-helper.py"]
+        parser = ParserManager(TestRepositoryRules.rules, changed_files)
+        parser.parse()
+        self.assertEqual(parser.files(), ["dasharo-stability/capsule-update.robot"])
+
+    def test_unused_support_file(self):
+        changed_files = ["dasharo-stability/capsule-update-files/unused.nsh"]
+        parser = ParserManager(TestRepositoryRules.rules, changed_files)
+        parser.parse()
+        self.assertEqual(parser.files(), [])
+        self.assertEqual(parser.commands(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

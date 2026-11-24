@@ -37,6 +37,9 @@ class ParserManager:
         """
         commands = []
         for data in runs_data:
+            # A rule can match changed files that no suite uses
+            if len(data["files"]) == 0 and len(data["command"]) == 0:
+                continue
             run = []
             if len(data["env"]) > 0:
                 run.extend(data["env"])

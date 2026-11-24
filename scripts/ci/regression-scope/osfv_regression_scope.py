@@ -78,10 +78,18 @@ def _load_device_env_vars(device_file):
 
 def get_changed_files(compare_to):
     """
-    Returns a list of filenames tracked by git that are modified
+    Returns a list of filenames tracked by git that are modified. Deleted
+    files are left out, there is nothing left to run in them.
     """
-    cmd_dirty = ["git", "diff", compare_to, "--name-only"]
-    cmd_cached = ["git", "diff", compare_to, "--name-only", "--cached"]
+    cmd_dirty = ["git", "diff", compare_to, "--name-only", "--diff-filter=d"]
+    cmd_cached = [
+        "git",
+        "diff",
+        compare_to,
+        "--name-only",
+        "--cached",
+        "--diff-filter=d",
+    ]
     files_dirty = run_command(cmd_dirty)
     files_cached = run_command(cmd_cached)
     files = files_dirty + files_cached

@@ -2,10 +2,20 @@
     "rules": [
         {
             "name": "Run changed test suites",
-            "on-changed": "dasharo-[a-z]{,15}/(.*)",
+            "on-changed": "dasharo-[a-z]{,15}/(.*\\.robot)$",
             "run": {
                 "files": {
                     "mode": "${FULL_FILENAME_MATCH}"
+                }
+            }
+        },
+        {
+            "name": "Run suites that use a modified support file",
+            "on-changed": "(dasharo-[a-z]{,15}/.*-files/.*)",
+            "run": {
+                "files": {
+                    "mode": "${FILE_CONTAINS_MATCH}",
+                    "search_in": ["dasharo-compatibility", "dasharo-security", "dasharo-performance", "dasharo-stability"]
                 }
             }
         },
