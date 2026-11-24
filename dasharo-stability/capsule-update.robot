@@ -241,18 +241,32 @@ CUP150.101 Capsule Update (EDK2 UEFI)
         Manual UI Verification Prompt    @{manual_gui_messages}    prepare=${TRUE}
     END
     ${verify_results_screen}=    Evaluate    ${CAPSULE_UPDATE_V2_SUPPORT} and ${SHOULD_RUN_SEMIAUTO_TESTS}
-    ${results}    ${version_changed}=    Perform Capsule Update And Return Status
-    ...    valid_capsule.cap
-    ...    manual_v2_results_screen=${verify_results_screen}
-    Capsule Results Should Be Successful    ${results}
-    Should Be True    ${version_changed}
-    # The EC gets its own update: a successful firmware update resets the
-    # platform, and an EC capsule submitted together with it is lost.
-    IF    '${EC_CAPSULE_UPDATE_SUPPORT}' == '${TRUE}'
+    # V2 firmware applies the BIOS and EC capsules staged together. V1
+    # firmware loses the EC capsule when the BIOS update resets the platform,
+    # and a V1 to V2 transitional BIOS capsule leaves V2 firmware that only
+    # takes V2 EC capsules, so with V1 the EC gets its own update afterwards.
+    ${ec_update}=    Evaluate    '${EC_CAPSULE_UPDATE_SUPPORT}' == '${TRUE}'
+    ${ec_staged_together}=    Evaluate    ${ec_update} and ${CAPSULE_UPDATE_V2_SUPPORT}
+    VAR    @{capsules}=    valid_capsule.cap
+    IF    ${ec_staged_together}
+        Append To List    ${capsules}    ec_capsule.cap
         # Set before the update, so the teardown restores the EC even if
         # the test fails after the EC got updated.
         VAR    ${EC_CAPSULE_PATCHED}=    ${TRUE}    scope=SUITE
+    END
+    ${results}    ${version_changed}=    Perform Capsule Update And Return Status
+    ...    @{capsules}
+    ...    manual_v2_results_screen=${verify_results_screen}
+    ...    ec_update=${ec_staged_together}
+    Capsule Results Should Be Successful    ${results}
+    Should Be True    ${version_changed}
+    IF    ${ec_staged_together}
+        ${ec_version}=    Get EC Version Linux    After update
+    ELSE IF    ${ec_update}
+        VAR    ${EC_CAPSULE_PATCHED}=    ${TRUE}    scope=SUITE
         ${ec_version}=    Update EC By Capsule    ec_capsule.cap
+    END
+    IF    ${ec_update}
         Should Contain    ${ec_version}    ${EC_PATCHED_VERSION}
         ...    The EC still runs ${ec_version}, the EC capsule was not applied.
     END
@@ -576,16 +590,23 @@ Perform Capsule Update And Return Status
     ...    firmware version changed. A successful update resets the platform
     ...    before the firmware records a result, so success shows only in the
     ...    version; rejected capsules are recorded.
-    [Arguments]    @{capsules}    ${ondisk}=${FALSE}    ${manual_v2_results_screen}=${FALSE}
+    ...    Set ec_update when an EC capsule is staged: the EC update can
+    ...    leave the platform powered off.
+    [Arguments]    @{capsules}    ${ondisk}=${FALSE}    ${manual_v2_results_screen}=${FALSE}    ${ec_update}=${FALSE}
     Power On
     Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
     Login To Linux With Root Privileges
     ${original_bios_version}=    Get BIOS Version Linux    Before update
+    IF    ${ec_update}    Get EC Version Linux    Before update
 
     Stage Capsules And Reboot    @{capsules}
     ...    ondisk=${ondisk}
     ...    manual_v2_results_screen=${manual_v2_results_screen}
 
+    IF    ${ec_update}
+        Sleep    30
+        Power On
+    END
     Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
     Login To Linux With Root Privileges
     ${updated_bios_version}=    Get BIOS Version Linux    After update
