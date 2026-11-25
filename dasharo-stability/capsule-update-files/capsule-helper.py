@@ -21,10 +21,14 @@ Output lines meant for parsing start with an upper-case keyword:
   RESULT Capsule0003 capsule=<guid> status=<EFI status> time=<time> [image=<guid>]
   UX Capsule0000 capsule=<guid> status=<EFI status> time=<time>
   LAST Capsule0003
+  PENDING <what>
   ESRT fw_class=<guid> fw_type=<n> fw_version=<n> last_attempt_version=<n> last_attempt_status=<n>
 
 UX lines are the splash screen capsules fwupd sends along with every update.
 Firmware may not support them, so they are kept apart from the RESULT lines.
+PENDING lines show that the firmware did not take a staged capsule: the
+Capsule-on-Disk request is still set in OsIndications, or a capsule file is
+still on the ESP.
 """
 
 import argparse
@@ -48,6 +52,8 @@ FMP_CAPSULE_GUID = uuid.UUID("6dcbd5ed-e82d-4c44-bda1-7194199ad92a")
 # EFI_DISPLAY_CAPSULE_GUID (Windows UX capsule), used by fwupd for the splash
 UX_CAPSULE_GUID = uuid.UUID("3b8c8162-188c-46a4-aec9-be43f1d65697")
 OS_INDICATIONS_FILE_CAPSULE_DELIVERY = 0x4
+# Mount points where the ESP usually is, for finding Capsule-on-Disk files
+ESP_MOUNTS = ("/boot/efi", "/efi", "/boot")
 ESRT_FW_TYPE_SYSTEM = "1"
 
 EFI_ERROR_BIT = 1 << 63
@@ -125,8 +131,14 @@ def esrt_entries():
     return entries
 
 
-def capsule_image_guid(path):
-    """GUID of the image the capsule updates, i.e. its ESRT fw_class."""
+def capsule_fw_class(path):
+    """ESRT fw_class of the device the capsule updates.
+
+    The UEFI spec ties capsules to ESRT entries in two ways. An FMP capsule
+    has the FMP capsule GUID in its header, and fw_class is the
+    UpdateImageTypeId of its payload. Any other capsule is addressed by its
+    header GUID, which is then the fw_class itself.
+    """
     with open(path, "rb") as f:
         data = f.read()
     capsule_guid = uuid.UUID(bytes_le=data[0:16])
@@ -151,7 +163,7 @@ def target_guid(path, entries):
     A capsule built with a wrong image GUID matches no ESRT entry. It is still
     staged on the system firmware device, so the firmware gets to reject it.
     """
-    image = capsule_image_guid(path)
+    image = capsule_fw_class(path)
     if any(e["fw_class"] == image for e in entries):
         return image
     system = [e for e in entries if e["fw_type"] == ESRT_FW_TYPE_SYSTEM]
@@ -194,15 +206,30 @@ def fwupd_device_id(fwupdtool, guid):
     fail(f"fwupd has no device with GUID {guid}. Devices: {known}")
 
 
-def os_indications():
-    data = read_efivar("OsIndications", EFI_GLOBAL_GUID)
+def read_u64_efivar(name):
+    data = read_efivar(name, EFI_GLOBAL_GUID)
     return struct.unpack("<Q", data[:8])[0] if data and len(data) >= 8 else 0
+
+
+def os_indications():
+    return read_u64_efivar("OsIndications")
+
+
+def os_indications_supported():
+    return read_u64_efivar("OsIndicationsSupported")
 
 
 def stage(args):
     for capsule in args.capsules:
         if not os.path.isfile(capsule):
             fail(f"{capsule} does not exist")
+    if args.require_cod and not (
+        os_indications_supported() & OS_INDICATIONS_FILE_CAPSULE_DELIVERY
+    ):
+        fail(
+            "Capsule-on-Disk is required, but the firmware does not advertise it "
+            "in OsIndicationsSupported."
+        )
     fwupdtool = find_fwupdtool()
     entries = esrt_entries()
     if not entries:
@@ -231,10 +258,18 @@ def stage(args):
     print("METHOD", "capsule-on-disk" if cod else "fwupd-efi")
     if args.require_cod and not cod:
         fail(
-            "Capsule-on-Disk is required, but fwupd staged the update differently. "
-            "Check that the firmware advertises it and that DisableCapsuleUpdateOnDisk "
+            "Capsule-on-Disk is required and the firmware supports it, but fwupd "
+            "staged the update differently. Check that DisableCapsuleUpdateOnDisk "
             "is not set in fwupd.conf."
         )
+
+
+def pending_capsule_files():
+    """Capsule-on-Disk files the firmware has not processed (and removed) yet."""
+    files = []
+    for mount in ESP_MOUNTS:
+        files += glob.glob(f"{mount}/[Ee][Ff][Ii]/[Uu]pdate[Cc]apsule/*")
+    return sorted(set(files))
 
 
 def status_name(status):
@@ -302,6 +337,10 @@ def results(_args):
     for name in sorted(report):
         print(describe_result(name, records[name]))
     print(f"LAST {last}")
+    if os_indications() & OS_INDICATIONS_FILE_CAPSULE_DELIVERY:
+        print("PENDING OsIndications still requests Capsule-on-Disk")
+    for path in pending_capsule_files():
+        print(f"PENDING {path}")
     for e in esrt_entries():
         print("ESRT " + " ".join(f"{k}={v}" for k, v in e.items()))
 
