@@ -53,11 +53,21 @@ Flash Via Internal Programmer With Args
     IF    '${me_flash}' == '${TRUE}'
         # Flash ME region only AFTER smmstore is flashed to preserve bootorder after unconditional reboot.
         # Cannot check VERIFIED because reboot happens before it is printed to the output.
+        # If the ME region is already up to date, flashrom writes nothing and
+        # exits without the reboot, so wait for its exit code as well.
         Write Into Terminal
-        ...    flashrom -p internal -c "${INTERNAL_PROGRAMMER_CHIPNAME}" -w ${fw_file_path} -N --ifd -i me
+        ...    flashrom -p internal -c "${INTERNAL_PROGRAMMER_CHIPNAME}" -w ${fw_file_path} -N --ifd -i me; echo "FLASHROM_RC=$?"
         ${prev_timeout}=    Set DUT Response Timeout    ${timeout}
-        Read From Terminal Until    Verifying flash...
+        ${out_me}=    Read From Terminal Until Regexp    Verifying flash\\.\\.\\.|FLASHROM_RC=\\d+
         Set DUT Response Timeout    ${prev_timeout}
+        ${me_unchanged}=    Run Keyword And Return Status
+        ...    Should Match Regexp    ${out_me}    FLASHROM_RC=0\\b
+        IF    ${me_unchanged}
+            Read From Terminal Until Prompt
+            RETURN
+        END
+        Should Contain    ${out_me}    Verifying flash...
+        ...    Flashing the ME region failed:\n${out_me}
         Sleep    60
         Login To Linux
         Switch To Root User
