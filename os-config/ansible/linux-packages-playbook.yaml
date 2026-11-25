@@ -31,6 +31,7 @@
           - "{{package_usbutils}}"
           - "{{package_tpm2_tools}}"
           - "{{package_pulseaudio_utils}}"
+          - "{{package_fwupd}}"
         state: present
     - name: Install coreboot tools files
       ansible.builtin.copy:
