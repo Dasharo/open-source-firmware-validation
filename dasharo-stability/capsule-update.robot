@@ -29,9 +29,11 @@ Suite Setup         Run Keywords
 ...                     AND    Set DUT Response Timeout    90s    # a boot can last longer than default 30s
 # Only undo what the suite actually changed, so a failed setup does not
 # trigger more updates on top of it.
+# Restore the firmware first: a test can leave firmware that rejects the
+# original EC capsule (CUP300 replaces the root key).
 Suite Teardown      Run Keywords
-...                     Run Keyword If    ${EC_CAPSULE_PATCHED}    Update To Original EC By Capsule
-...                     AND    Run Keyword If    ${BASE_FW_FLASHED}    Restore Firmware
+...                     Run Keyword If    ${BASE_FW_FLASHED}    Restore Firmware
+...                     AND    Run Keyword If    ${EC_CAPSULE_PATCHED}    Update To Original EC By Capsule
 ...                     AND    Log Out And Close Connection
 
 Default Tags        automated
@@ -293,9 +295,18 @@ CUP151.101 Capsule Update Production Keys (EDK2 UEFI)
         Manual UI Verification Prompt    @{manual_gui_messages}    prepare=${TRUE}
     END
     ${verify_results_screen}=    Evaluate    ${CAPSULE_UPDATE_V2_SUPPORT} and ${SHOULD_RUN_SEMIAUTO_TESTS}
+    # V2 EC capsules are signed with production keys too, so stage the
+    # original EC capsule along. It usually has the version the EC already
+    # runs, so only the recorded results show whether it was accepted.
+    ${ec_update}=    Evaluate    '${EC_CAPSULE_UPDATE_SUPPORT}' == '${TRUE}'
+    VAR    @{capsules}=    valid_capsule.cap
+    IF    ${ec_update}
+        Append To List    ${capsules}    ec_capsule_unpatched.cap
+    END
     ${results}    ${version_changed}=    Perform Capsule Update And Return Status
-    ...    valid_capsule.cap
+    ...    @{capsules}
     ...    manual_v2_results_screen=${verify_results_screen}
+    ...    ec_update=${ec_update}
     Capsule Results Should Be Successful    ${results}
     Should Be True    ${version_changed}
 
@@ -587,11 +598,10 @@ Perform Capsule Update And Return Status
     [Documentation]    Stages the given capsules (file names in
     ...    ${DUT_CAPSULE_DIR}) with fwupd, reboots into the update and returns
     ...    the capsule results recorded by the firmware, plus whether the
-    ...    firmware version changed. A successful update resets the platform
-    ...    before the firmware records a result, so success shows only in the
-    ...    version; rejected capsules are recorded.
-    ...    Set ec_update when an EC capsule is staged: the EC update can
-    ...    leave the platform powered off.
+    ...    firmware version changed. A successful BIOS update can leave no
+    ...    record (see Get Capsule Results), so success shows in the version;
+    ...    rejected capsules are recorded.
+    ...    Set ec_update when an EC capsule is staged, to log the EC version.
     [Arguments]    @{capsules}    ${ondisk}=${FALSE}    ${manual_v2_results_screen}=${FALSE}    ${ec_update}=${FALSE}
     Power On
     Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
@@ -603,23 +613,18 @@ Perform Capsule Update And Return Status
     ...    ondisk=${ondisk}
     ...    manual_v2_results_screen=${manual_v2_results_screen}
 
-    IF    ${ec_update}
-        Sleep    30
-        Power On
-    END
     Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
     Login To Linux With Root Privileges
     ${updated_bios_version}=    Get BIOS Version Linux    After update
     ${version_changed}=    Evaluate    $original_bios_version != $updated_bios_version
 
-    ${results}=    Get Capsule Results    required=${{not $ec_update}}
+    ${results}=    Get Capsule Results
     RETURN    ${results}    ${version_changed}
 
 Stage Capsules And Reboot
     [Documentation]    Stages capsules with `fwupdtool install-blob` and
-    ...    reboots into the update. Requires a root shell on the DUT. On
-    ...    platforms with serial console access, waits until the update has
-    ...    finished and the platform has rebooted again.
+    ...    reboots into the update. Requires a root shell on the DUT. Returns
+    ...    after the update has finished and the platform has rebooted again.
     [Arguments]    @{capsules}    ${ondisk}=${FALSE}    ${manual_v2_results_screen}=${FALSE}
     VAR    @{paths}=    @{EMPTY}
     FOR    ${capsule}    IN    @{capsules}
@@ -635,12 +640,15 @@ Stage Capsules And Reboot
     ...    python3 ${CAPSULE_HELPER} stage ${cod_option}
     ...    --fwupdtool-args='${FWUPDTOOL_ARGS}' ${paths}; echo "HELPER_RC=$?"
     ...    separator=${SPACE}
-    ${out}=    Execute Command In Terminal    ${command}    timeout=5m
+    ${out}=    Execute Command In Terminal    ${command}    timeout=2m
     Should Match Regexp    ${out}    (?m)^HELPER_RC=0\\s*$
     ...    Staging ${capsules} with fwupd failed:\n${out}
 
+    ${boot_id}=    Execute Command In Terminal    cat /proc/sys/kernel/random/boot_id
     Execute Reboot Command    assume_correct_boot=${TRUE}
-    IF    '${OPTIONS_LIB}' == 'options-lib_uefi-setup-menu'
+    IF    '${DUT_CONNECTION_METHOD}' == 'SSH'
+        Wait For Capsule Update To Finish Over SSH    ${boot_id}
+    ELSE IF    '${OPTIONS_LIB}' == 'options-lib_uefi-setup-menu'
         Wait For Capsule Update To Finish    ${capsules}[0]    ${manual_v2_results_screen}
     END
 
@@ -664,22 +672,39 @@ Wait For Capsule Update To Finish
     END
     Set DUT Response Timeout    ${prev_timeout}
 
+Wait For Capsule Update To Finish Over SSH
+    [Documentation]    Without a serial console, the end of the update shows
+    ...    only as the OS coming back. Logs in again until the OS reports a
+    ...    boot ID other than ${old_boot_id}, so the suite does not log in to
+    ...    the OS that is still shutting down.
+    [Arguments]    ${old_boot_id}
+    Wait Until Keyword Succeeds    ${CAPSULE_UPDATE_TIMEOUT}    10s
+    ...    OS Should Have Rebooted    ${old_boot_id}
+
+OS Should Have Rebooted
+    [Arguments]    ${old_boot_id}
+    # No boot order recovery: it would power cycle the DUT during the update.
+    Login To Booted OS    try_recover_from_invalid_os_booted=${FALSE}
+    Switch To Root User
+    ${boot_id}=    Execute Command In Terminal    cat /proc/sys/kernel/random/boot_id
+    Should Not Be Equal    ${boot_id.strip()}    ${old_boot_id.strip()}
+    ...    The OS has not rebooted yet.
+
 Get Capsule Results
     [Documentation]    Returns the capsule results the firmware recorded since
     ...    the last staging, one `RESULT` line per processed firmware capsule.
     ...    fwupd's splash screen capsules are reported as `UX` lines and left
-    ...    out. Fails if the firmware recorded nothing at all, unless
-    ...    ${required} is false: an EC update can power the platform off before
-    ...    any result is recorded, so the caller checks the EC version instead.
-    [Arguments]    ${required}=${TRUE}
+    ...    out. A successful update can leave no record at all: while it
+    ...    writes the BIOS region, the firmware does not write EFI variables,
+    ...    and firmware without the Capsule-on-Disk reporting fix records only
+    ...    capsules flagged PersistAcrossReset, which release capsules may not
+    ...    be. So the callers check the firmware versions to confirm an update
+    ...    and the recorded status to confirm a rejection.
     ${out}=    Execute Command In Terminal    python3 ${CAPSULE_HELPER} results
     ${recorded}=    Run Keyword And Return Status
     ...    Should Match Regexp    ${out}    (?m)^(RESULT|UX) Capsule
-    IF    not ${recorded} and ${required}
-        Fail    The firmware recorded no capsule result, so the capsules were never processed. Helper output:\n${out}
-    ELSE IF    not ${recorded}
-        Log    The firmware recorded no capsule result, relying on the version check. Helper output:\n${out}
-        ...    WARN
+    IF    not ${recorded}
+        Log    The firmware recorded no capsule result. Helper output:\n${out}    WARN
     END
     ${results}=    Get Lines Matching Regexp    ${out}    RESULT .*
     RETURN    ${results}
@@ -817,14 +842,13 @@ Get Required File From Environment
 Ensure Capsule Files Are Present
     [Documentation]    Validates that all required firmware files exist before
     ...    anything is flashed, and prepares the derived test capsules.
-    ${fw_file}=    Get Variable Value    $FW_FILE
-    Should Not Be Equal    ${fw_file}    ${NONE}
-    ...    FW_FILE is not set. The suite flashes it back at the end, so it is required.
-    OperatingSystem.File Should Exist    ${fw_file}    FW_FILE does not point to a file: "${fw_file}"
+    Variable Should Exist    ${FW_FILE}
+    ...    fw_file parameter missing. The suite flashes it back at the end. Please add: -v fw_file:<firmware>.rom
+    OperatingSystem.File Should Exist    ${FW_FILE}    FW_FILE does not point to a file: "${FW_FILE}"
 
-    ${capsule}=    Get Variable Value    $CAPSULE_FW_FILE
-    Should Not Be Equal    ${capsule}    ${NONE}
-    ...    CAPSULE_FW_FILE is not set. Pass the capsule to test with: -v capsule_fw_file:<capsule>.cap
+    Variable Should Exist
+    ...    ${CAPSULE_FW_FILE}
+    ...    capsule_fw_file parameter missing. Please add: -v capsule_fw_file:<capsule_to_be_tested>.cap to the robot command line and try again.
     File Should Be A Capsule    ${CAPSULE_FW_FILE}    CAPSULE_FW_FILE
 
     ${rc0}=    Get Required File From Environment    CAPSULE_UPDATE_RC0_FW_FILE
@@ -944,7 +968,7 @@ Display Preparation Instructions
     ...    1. FW_FILE contains path to the `.rom` file of tested release.
     ...    ${T}It is flashed back when the suite ends.
     ...    2. CAPSULE_FW_FILE contains path to the `.cap` file with the same
-    ...    ${T}firmware version as FW_FILE (not the `.cab`)
+    ...    ${T}firmware version as FW_FILE
     ...    3. CAPSULE_UPDATE_RC0_FW_FILE contains path to a `.rom` file with
     ...    ${T}either a lower RC version, or to the RC0 rom in case of first RC that
     ...    ${T}supports capsule updates
@@ -955,9 +979,6 @@ Display Preparation Instructions
     ...    ${EMPTY}
     ...    On Boot Guard fused platforms, CUP003 also needs BTG_CAPSULE_FW_FILE:
     ...    ${T}a `.cap` signed with a different Boot Guard key.
-    ...    ${EMPTY}
-    ...    The DUT's default OS needs python3 and fwupd (fwupdtool). Capsules are
-    ...    staged with `fwupdtool install-blob`.
     ...    ${EMPTY}
     ...    To test V2 Capsules, there are two paths depending whether the production
     ...    firmware is available:
@@ -1082,7 +1103,7 @@ Get Windows System Values
 
 Upload Required Files
     [Documentation]    Copies the helper and all test capsules to
-    ...    ${DUT_CAPSULE_DIR} and checks the DUT has what the helper needs.
+    ...    ${DUT_CAPSULE_DIR}. BPS006 installs what the helper needs.
     Power On
     Boot And Login To OS    ${DEFAULT_BOOT_OS_ID}
     Switch To Root User
@@ -1092,13 +1113,6 @@ Upload Required Files
     Execute Command In Terminal
     ...    rm -rf /boot/efi/capsule_testing /boot/efi/startup.nsh /boot/efi/CapsuleApp.efi
     Execute Command In Terminal    rm -rf ${DUT_CAPSULE_DIR} && mkdir -p ${DUT_CAPSULE_DIR}
-
-    Execute Command In Terminal Should Succeed
-    ...    command -v python3
-    ...    err_msg=python3 is missing on the DUT. It runs capsule-helper.py.
-    Execute Command In Terminal Should Succeed
-    ...    command -v fwupdtool || test -x /usr/libexec/fwupd/fwupdtool
-    ...    err_msg=fwupdtool is missing on the DUT. Install fwupd.
 
     Send File To DUT    dasharo-stability/capsule-update-files/capsule-helper.py    ${CAPSULE_HELPER}
     Send File To DUT    ${CAPSULE_FW_FILE}    ${DUT_CAPSULE_DIR}/valid_capsule.cap
@@ -1210,12 +1224,9 @@ Update EC By Capsule
     Get EC Version Linux    Before EC update
     Stage Capsules And Reboot    ${capsule}
 
-    # The EC update can leave the platform powered off
-    Sleep    30
-    Power On
     Boot System Or From Connected Disk    ${DEFAULT_BOOT_OS_ID}
     Login To Linux With Root Privileges
-    ${results}=    Get Capsule Results    required=${FALSE}
+    ${results}=    Get Capsule Results
     Capsule Results Should Be Successful    ${results}
     ${ec_version}=    Get EC Version Linux    After EC update
     RETURN    ${ec_version}
