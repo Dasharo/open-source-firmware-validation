@@ -832,26 +832,29 @@ File Should Be A Capsule
     Should Be Equal As Integers    ${rc}    0
     ...    ${name} is not a UEFI capsule: "${path}". Pass the .cap file (a .cab is an fwupd cabinet that contains it).
 
-Get Required File From Environment
+Get Required File
+    [Documentation]    Returns the path in the ${name} Robot variable (`-v`),
+    ...    or else in the ${name} environment variable. Fails unless it points
+    ...    to a file.
     [Arguments]    ${name}
-    ${path}=    Get Environment Variable    ${name}    default=${EMPTY}
-    Should Not Be Empty    ${path}    The ${name} environment variable is not set.
+    ${path}=    Get Variable Value    \${${name}}
+    IF    $path is None or $path == ''
+        ${path}=    Get Environment Variable    ${name}    default=${EMPTY}
+    END
+    Should Not Be Empty    ${path}
+    ...    ${name} is not set. Set the environment variable or pass: -v ${name.lower()}:<path>
     OperatingSystem.File Should Exist    ${path}    ${name} does not point to a file: "${path}"
     RETURN    ${path}
 
 Ensure Capsule Files Are Present
     [Documentation]    Validates that all required firmware files exist before
     ...    anything is flashed, and prepares the derived test capsules.
-    Variable Should Exist    ${FW_FILE}
-    ...    fw_file parameter missing. The suite flashes it back at the end. Please add: -v fw_file:<firmware>.rom
-    OperatingSystem.File Should Exist    ${FW_FILE}    FW_FILE does not point to a file: "${FW_FILE}"
+    # FW_FILE is flashed back when the suite ends.
+    Get Required File    FW_FILE
+    ${capsule}=    Get Required File    CAPSULE_FW_FILE
+    File Should Be A Capsule    ${capsule}    CAPSULE_FW_FILE
 
-    Variable Should Exist
-    ...    ${CAPSULE_FW_FILE}
-    ...    capsule_fw_file parameter missing. Please add: -v capsule_fw_file:<capsule_to_be_tested>.cap to the robot command line and try again.
-    File Should Be A Capsule    ${CAPSULE_FW_FILE}    CAPSULE_FW_FILE
-
-    ${rc0}=    Get Required File From Environment    CAPSULE_UPDATE_RC0_FW_FILE
+    ${rc0}=    Get Required File    CAPSULE_UPDATE_RC0_FW_FILE
     VAR    ${CAPSULE_UPDATE_RC0_FW_FILE}=    ${rc0}    scope=SUITE
 
     IF    ${CAPSULE_UPDATE_V2_SUPPORT}
@@ -859,7 +862,7 @@ Ensure Capsule Files Are Present
     END
 
     IF    '${EC_CAPSULE_UPDATE_SUPPORT}' == '${TRUE}'
-        ${ec_capsule}=    Get Required File From Environment    CAPSULE_UPDATE_EC_FW_FILE
+        ${ec_capsule}=    Get Required File    CAPSULE_UPDATE_EC_FW_FILE
         File Should Be A Capsule    ${ec_capsule}    CAPSULE_UPDATE_EC_FW_FILE
         VAR    ${CAPSULE_UPDATE_EC_FW_FILE}=    ${ec_capsule}    scope=SUITE
     ELSE
