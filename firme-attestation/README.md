@@ -50,6 +50,33 @@ The scheme of the Veraison deployment:
 platform with an event log, the log file of the same boot, and replaces the
 verifier's trust anchor and reference values with those the files give.
 
+### Provisioning
+
+`lib/veraison_provision.py` is such a command for any scheme whose reference
+values can be made into CoRIM templates, the JSON Veraison's `cocli` takes. The
+scheme brings a CoRIM maker, a command run as
+`MAKER --output-dir DIR TOKEN [LOG]` that writes `comid-*.json` and
+`corim.json` to DIR; the script runs it, clears the verifier's stores when
+given a command for it, builds `DIR/corim.cbor` with `cocli` and submits it to
+the provisioning API under the profile of `corim.json`:
+
+```bash
+FIRME_ATTESTATION_PROVISION="lib/veraison_provision.py \
+    --maker '/path/to/make-corim' \
+    --cocli-image veraison/builder \
+    --clear-stores '/path/to/services/deployments/docker/veraison clear-stores'"
+```
+
+The suite appends the token file and the log file. `cocli` runs from PATH, or
+with `--cocli-image` in a container of that image with DIR mounted at its own
+path. `--templates DIR` provisions templates made beforehand, and
+`--corim FILE --profile PROFILE` a CoRIM built beforehand. The provisioning
+API, its Keycloak and their CA are `VERAISON_PROVISIONING_URL`
+(`https://localhost:9443`), `VERAISON_KEYCLOAK_URL` (`https://localhost:11111`)
+and `VERAISON_CA`; the Keycloak client and user are those of Veraison's Docker
+deployment unless `VERAISON_CLIENT_ID`, `VERAISON_CLIENT_SECRET`,
+`VERAISON_PROVISIONER` and `VERAISON_PROVISIONER_PASSWORD` set others.
+
 ## Platform config
 
 | Variable                            | Meaning                                                                    | Default                              |
