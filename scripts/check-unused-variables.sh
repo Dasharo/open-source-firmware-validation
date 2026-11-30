@@ -43,6 +43,7 @@ for robot_variable_file in "$@"; do
         "keywords.robot"
         "platform-configs"
         "trenchboot"
+        "firme-attestation"
     )
 
     # Read variables from the specified robot variable file (only consider the leftmost variable on each line)

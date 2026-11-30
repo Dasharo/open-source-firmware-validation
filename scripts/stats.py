@@ -125,6 +125,7 @@ MODULE_DIRS = [
     "dasharo-performance",
     "self-tests",
     "trenchboot",
+    "firme-attestation",
     "dts",
 ]
 
