@@ -75,6 +75,25 @@ verifier's trust anchor and reference values with those the files give.
 The verifier is `VERAISON_URL` (default `https://localhost:8443`) with
 `VERAISON_CA`, the CA of its TLS certificates, both from the environment.
 
+## Verifier deployment
+
+`scripts/veraison.sh` deploys Veraison's Docker deployment at a pinned
+revision, with the scheme of the platform built in, on the host that runs the
+tests (its certificates name only `localhost`):
+
+```bash
+scripts/veraison.sh deploy -s <name>=<scheme directory>
+eval "$(scripts/veraison.sh env)"
+scripts/veraison.sh check '<FIRME_ATTESTATION_TOKEN_TYPE>'
+```
+
+When the build cannot reach Canonical's archive, set `VERAISON_UBUNTU_MIRROR`
+to another `http://` Ubuntu mirror, such as
+`http://mirrors.edge.kernel.org/ubuntu`, for `deploy`.
+
+`check` passes once the verifier is ready and takes the media type, a
+challenge-response session opens and Keycloak grants the provisioning token.
+
 ## Tests
 
 | ID         | Stimulus                                                    | Pass                                                                     |
