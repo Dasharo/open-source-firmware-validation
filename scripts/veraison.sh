@@ -23,13 +23,16 @@ Usage: $0 <command> [arguments]
 
 Commands:
   deploy [-s NAME=DIR]...  Fetch Veraison ${VERAISON_REF} into ${VERAISON_SRC},
-                           copy each scheme DIR to scheme/NAME, build it in,
+                           copy each scheme DIR to scheme/NAME (a scheme with
+                           a plugin/, or a library schemes import), build it in,
                            and start the deployment (Veraison's Docker deployment).
   env                      Print the exports the tests read, for eval.
   check [MEDIA_TYPE]...    Check that the verifier is READY and takes every
                            MEDIA_TYPE, that a challenge-response session opens,
                            and that Keycloak grants a provisioning token.
   status|start|stop        Run the deployment's own frontend command.
+  clear-stores             Empty the verifier's trust anchor and endorsement
+                           stores, for provisioning new references.
 
 Environment:
   VERAISON_REPO  repository to fetch (default: ${VERAISON_REPO})
@@ -41,7 +44,7 @@ Environment:
                  images' own sources)
 
 Example:
-  $0 deploy -s firme=../veraison-firme-scheme
+  $0 deploy -s firme=../veraison-firme/firme -s firme-rdv3=../veraison-firme/firme-rdv3
   eval "\$($0 env)"
   $0 check 'application/eat+cwt'
 EOF
@@ -63,15 +66,19 @@ add_scheme() {
         echo "Scheme '$1' is not NAME=DIR with an existing DIR" >&2
         exit 1
     fi
-    if [ ! -d "${dir}/plugin" ]; then
-        echo "Scheme ${dir} has no plugin/ directory (see scheme/example in Veraison)" >&2
+    if [ ! -f "${dir}/Makefile" ]; then
+        echo "Scheme ${dir} has no Makefile (see scheme/example in Veraison)" >&2
         exit 1
     fi
     rm -rf "${VERAISON_SRC}/scheme/${name}"
     cp -r "${dir}" "${VERAISON_SRC}/scheme/${name}"
     grep -qx "SUBDIR += ${name}" "${VERAISON_SRC}/scheme/Makefile" ||
         sed -i "/^SUBDIR += common$/a SUBDIR += ${name}" "${VERAISON_SRC}/scheme/Makefile"
-    echo "Scheme ${name}: ${dir}"
+    if [ -d "${dir}/plugin" ]; then
+        echo "Scheme ${name}: ${dir}"
+    else
+        echo "Scheme library ${name}: ${dir}"
+    fi
 }
 
 # Points the apt sources of every Ubuntu-based image of the deployment at
@@ -170,6 +177,6 @@ case "${command}" in
 deploy) deploy "$@" ;;
 env) print_env ;;
 check) check "$@" ;;
-status | start | stop) frontend "${command}" ;;
+status | start | stop | clear-stores) frontend "${command}" ;;
 *) usage ;;
 esac
