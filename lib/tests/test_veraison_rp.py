@@ -210,3 +210,15 @@ def test_change_event_digest():
     assert b"\x44" * 48 in changed and b"\x11" * 48 in changed
     with pytest.raises(AssertionError, match="no kernel event"):
         rp.change_event_digest(log.hex(), "DLME")
+
+
+def test_ear_verifies_with_the_published_key(key, monkeypatch):
+    calls = []
+
+    def fake_info(media_types=(), url=None, ca=None):
+        calls.append((media_types, url, ca))
+        return _info(key)
+
+    monkeypatch.setattr(rp, "get_veraison_info", fake_info)
+    rp.ear_should_verify(_sign(key, _claims()), url="https://verifier.example", ca="ca.pem")
+    assert calls == [((), "https://verifier.example", "ca.pem")]

@@ -278,7 +278,7 @@ def ear_should_verify(ear_jwt, info=None, url=None, ca=None, max_age=300):
     """Checks the EAR's JWS signature with the verifier's published key, and
     that it was issued in the last ${max_age} seconds and has not expired.
     Returns the claims."""
-    info = info or get_veraison_info(url, ca)
+    info = info or get_veraison_info(url=url, ca=ca)
     try:
         header_b64, payload_b64, signature_b64 = str(ear_jwt).strip().split(".")
     except ValueError:
