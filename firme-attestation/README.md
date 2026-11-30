@@ -77,6 +77,20 @@ and `VERAISON_CA`; the Keycloak client and user are those of Veraison's Docker
 deployment unless `VERAISON_CLIENT_ID`, `VERAISON_CLIENT_SECRET`,
 `VERAISON_PROVISIONER` and `VERAISON_PROVISIONER_PASSWORD` set others.
 
+`lib/firme_rdv3_corim.py` is the CoRIM maker of the `firme-rdv3` scheme, for
+the Arm RD-V3 FVP. Its evidence is a CMW collection of the platform token, a
+TPM quote of the DRTM PCRs and its attestation key, and it makes the trust
+anchors from the platform's initial attestation key, which the token does not
+carry, and the attestation key, and the reference values from the token, the
+quote and the event log:
+
+```bash
+FIRME_ATTESTATION_PROVISION="lib/veraison_provision.py \
+    --maker 'lib/firme_rdv3_corim.py --iak /path/to/iak.pem' \
+    --cocli-image veraison/builder \
+    --clear-stores 'scripts/veraison.sh clear-stores'"
+```
+
 ## Platform config
 
 | Variable                            | Meaning                                                                    | Default                              |
