@@ -37,7 +37,7 @@ FIRME Attestation Suite Setup
     Skip If    $provider == 'none'    No configfs-tsm report provider
     Skip If    $TSM_REPORT_PROVIDER and $provider != $TSM_REPORT_PROVIDER
     ...    configfs-tsm report provider ${provider}, expected ${TSM_REPORT_PROVIDER}
-    ${types}=    Create List    ${FIRME_ATTESTATION_TOKEN_TYPE}
+    VAR    @{types}=    ${FIRME_ATTESTATION_TOKEN_TYPE}
     IF    $FIRME_ATTESTATION_EVENT_LOG_PATH
         Append To List    ${types}    application/cmw+cbor; cmwc_t="${FIRME_ATTESTATION_COLLECTION_TYPE}"
     END
@@ -70,7 +70,7 @@ Provision FIRME Attestation References
     ...    the files in \${FIRME_ATTESTATION_REFERENCES}.
     Skip If    not $FIRME_ATTESTATION_PROVISION    No FIRME_ATTESTATION_PROVISION command
     VAR    ${token_file}=    ${FIRME_ATTESTATION_REFERENCE_TOKEN}
-    VAR    ${log_file}=    ${FIRME_ATTESTATION_REFERENCE_LOG}
+    VAR    ${event_log_file}=    ${FIRME_ATTESTATION_REFERENCE_LOG}
     IF    not $token_file
         Log    No FIRME_ATTESTATION_REFERENCE_TOKEN: the references come from this boot (trust on first use)
         ...    level=WARN
@@ -79,20 +79,20 @@ Provision FIRME Attestation References
         ${token}=    Get TSM Report For Nonce    ${nonce}
         ${token_file}=    Write Hex To File    ${token}    ${FIRME_ATTESTATION_WORK_DIR}/reference-token.bin
         IF    $FIRME_ATTESTATION_LOG
-            ${log_file}=    Write Hex To File    ${FIRME_ATTESTATION_LOG}
+            ${event_log_file}=    Write Hex To File    ${FIRME_ATTESTATION_LOG}
             ...    ${FIRME_ATTESTATION_WORK_DIR}/reference-event-log.bin
         END
     END
-    VAR    @{FIRME_ATTESTATION_REFERENCES}=    ${token_file}    ${log_file}    scope=SUITE
-    Run FIRME Attestation Provisioning    ${token_file}    ${log_file}
+    VAR    @{FIRME_ATTESTATION_REFERENCES}=    ${token_file}    ${event_log_file}    scope=SUITE
+    Run FIRME Attestation Provisioning    ${token_file}    ${event_log_file}
 
 Run FIRME Attestation Provisioning
     [Documentation]    Runs \${FIRME_ATTESTATION_PROVISION} on \${token_file}
-    ...    and, when set, \${log_file}, and fails unless it succeeds.
-    [Arguments]    ${token_file}    ${log_file}=${EMPTY}
+    ...    and, when set, \${event_log_file}, and fails unless it succeeds.
+    [Arguments]    ${token_file}    ${event_log_file}=${EMPTY}
     @{command}=    Split Command Line    ${FIRME_ATTESTATION_PROVISION}
-    IF    $log_file
-        ${result}=    Run Process    @{command}    ${token_file}    ${log_file}    stderr=STDOUT
+    IF    $event_log_file
+        ${result}=    Run Process    @{command}    ${token_file}    ${event_log_file}    stderr=STDOUT
     ELSE
         ${result}=    Run Process    @{command}    ${token_file}    stderr=STDOUT
     END
@@ -154,7 +154,7 @@ Appraise FIRME Evidence
     ...    returns its claims.
     [Arguments]    ${session}    ${token}    ${log}=${EMPTY}
     IF    $log
-        ${items}=    Create Dictionary
+        VAR    &{items}=    &{EMPTY}
         Set To Dictionary    ${items}    ${FIRME_ATTESTATION_TOKEN_LABEL}
         ...    ${{ ($FIRME_ATTESTATION_TOKEN_TYPE, $token) }}
         Set To Dictionary    ${items}    ${FIRME_ATTESTATION_EVENT_LOG_LABEL}

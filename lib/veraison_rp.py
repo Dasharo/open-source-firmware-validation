@@ -37,31 +37,51 @@ from cryptography.hazmat.primitives.asymmetric import utils as ec_utils
 SESSION_MEDIA_TYPE = "application/vnd.veraison.challenge-response-session+json"
 WELL_KNOWN_MEDIA_TYPE = "application/vnd.veraison.discovery+json"
 # AR4SI trustworthiness tiers (draft-ietf-rats-ar4si, section 3.2).
-TIERS = ((0, 1, "none"), (2, 31, "affirming"), (32, 95, "warning"), (96, 127, "contraindicated"))
-CURVES = {"P-256": (ec.SECP256R1, hashes.SHA256, 32), "P-384": (ec.SECP384R1, hashes.SHA384, 48)}
+TIERS = (
+    (0, 1, "none"),
+    (2, 31, "affirming"),
+    (32, 95, "warning"),
+    (96, 127, "contraindicated"),
+)
+CURVES = {
+    "P-256": (ec.SECP256R1, hashes.SHA256, 32),
+    "P-384": (ec.SECP384R1, hashes.SHA384, 48),
+}
 JWS_ALGS = {"ES256": "P-256", "ES384": "P-384"}
 CHALLENGE_SIZE = 64
 
 
 def _config(url=None, ca=None):
-    url = (url or os.environ.get("VERAISON_URL") or "https://localhost:8443").rstrip("/")
+    url = (url or os.environ.get("VERAISON_URL") or "https://localhost:8443").rstrip(
+        "/"
+    )
     ca = ca or os.environ.get("VERAISON_CA") or ""
     context = ssl.create_default_context(cafile=ca or None)
     return url, context
 
 
 def _request(method, url, context, body=None, headers=None, expect=(200,)):
-    request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
+    request = urllib.request.Request(
+        url, data=body, method=method, headers=headers or {}
+    )
     try:
         with urllib.request.urlopen(request, context=context, timeout=60) as response:
-            status, location, data = response.status, response.headers.get("Location"), response.read()
+            status, location, data = (
+                response.status,
+                response.headers.get("Location"),
+                response.read(),
+            )
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", "replace")
-        raise AssertionError(f"{method} {url} answered {error.code}: {detail}") from None
+        raise AssertionError(
+            f"{method} {url} answered {error.code}: {detail}"
+        ) from None
     except urllib.error.URLError as error:
         raise AssertionError(f"{method} {url} failed: {error.reason}") from None
     if status not in expect:
-        raise AssertionError(f"{method} {url} answered {status}, expected {expect}: {data[:500]!r}")
+        raise AssertionError(
+            f"{method} {url} answered {status}, expected {expect}: {data[:500]!r}"
+        )
     return status, location, data
 
 
@@ -82,7 +102,9 @@ def _keycloak_token(context):
         {
             "grant_type": "password",
             "client_id": os.environ.get("VERAISON_CLIENT_ID", "veraison-client"),
-            "client_secret": os.environ.get("VERAISON_CLIENT_SECRET", "YifmabB4cVSPPtFLAmHfq7wKaEHQn10Z"),
+            "client_secret": os.environ.get(
+                "VERAISON_CLIENT_SECRET", "YifmabB4cVSPPtFLAmHfq7wKaEHQn10Z"
+            ),
             "username": os.environ.get("VERAISON_PROVISIONER", "veraison-provisioner"),
             "password": os.environ.get("VERAISON_PROVISIONER_PASSWORD", "veraison"),
         }
@@ -103,7 +125,9 @@ def provision_corim(corim_path, profile, ca=None):
     media type of CoRIM profile ${profile}. Waits for an asynchronous
     submission to end, and fails unless it succeeds."""
     _, context = _config(None, ca)
-    url = os.environ.get("VERAISON_PROVISIONING_URL", "https://localhost:9443").rstrip("/")
+    url = os.environ.get("VERAISON_PROVISIONING_URL", "https://localhost:9443").rstrip(
+        "/"
+    )
     with open(corim_path, "rb") as corim:
         body = corim.read()
     headers = {
@@ -112,16 +136,29 @@ def provision_corim(corim_path, profile, ca=None):
         "Authorization": f"Bearer {_keycloak_token(context)}",
     }
     _, location, data = _request(
-        "POST", f"{url}/endorsement-provisioning/v1/submit", context, body=body, headers=headers, expect=(200, 201)
+        "POST",
+        f"{url}/endorsement-provisioning/v1/submit",
+        context,
+        body=body,
+        headers=headers,
+        expect=(200, 201),
     )
     session = json.loads(data)
     deadline = time.monotonic() + 60
-    while session.get("status") == "processing" and location and time.monotonic() < deadline:
+    while (
+        session.get("status") == "processing"
+        and location
+        and time.monotonic() < deadline
+    ):
         time.sleep(1)
-        _, _, data = _request("GET", urllib.parse.urljoin(url + "/", location), context, headers=headers)
+        _, _, data = _request(
+            "GET", urllib.parse.urljoin(url + "/", location), context, headers=headers
+        )
         session = json.loads(data)
     if session.get("status") != "success":
-        raise AssertionError(f"Provisioning {corim_path} ended {session.get('status')}: {session.get('failure-reason')}")
+        raise AssertionError(
+            f"Provisioning {corim_path} ended {session.get('status')}: {session.get('failure-reason')}"
+        )
 
 
 def get_veraison_info(media_types=(), url=None, ca=None):
@@ -146,7 +183,9 @@ def get_veraison_info(media_types=(), url=None, ca=None):
             "Is the attestation scheme deployed?"
         )
     if info.get("service-state") != "READY":
-        raise AssertionError(f"The verifier at {url} is {info.get('service-state')}, not READY")
+        raise AssertionError(
+            f"The verifier at {url} is {info.get('service-state')}, not READY"
+        )
     return info
 
 
@@ -174,14 +213,20 @@ def new_veraison_session(nonce_size=CHALLENGE_SIZE, nonce_hex=None, url=None, ca
         raise AssertionError("The new session has no Location")
     nonce = _b64url(session["nonce"])
     if nonce_hex and nonce != _bytes(nonce_hex):
-        raise AssertionError(f"The session nonce is {nonce.hex()}, asked for {nonce_hex}")
+        raise AssertionError(
+            f"The session nonce is {nonce.hex()}, asked for {nonce_hex}"
+        )
     if not nonce_hex and len(nonce) != int(nonce_size):
-        raise AssertionError(f"The session nonce has {len(nonce)} bytes, asked for {nonce_size}")
+        raise AssertionError(
+            f"The session nonce has {len(nonce)} bytes, asked for {nonce_size}"
+        )
     # Location is relative to the newSession URL: session/<id>.
     return urllib.parse.urljoin(new_session, location), nonce.hex()
 
 
-def submit_evidence_to_veraison(session_url, evidence_hex, media_type, ca=None, wait=60):
+def submit_evidence_to_veraison(
+    session_url, evidence_hex, media_type, ca=None, wait=60
+):
     """Posts the evidence, of ${media_type}, to the session and returns the
     EAR the verifier issues, as the compact JWT. Polls an asynchronous session for up to
     ${wait} seconds. Fails when the session fails or holds no result."""
@@ -198,10 +243,14 @@ def submit_evidence_to_veraison(session_url, evidence_hex, media_type, ca=None, 
     deadline = time.monotonic() + float(wait)
     while session.get("status") == "processing" and time.monotonic() < deadline:
         time.sleep(1)
-        _, _, data = _request("GET", session_url, context, headers={"Accept": SESSION_MEDIA_TYPE})
+        _, _, data = _request(
+            "GET", session_url, context, headers={"Accept": SESSION_MEDIA_TYPE}
+        )
         session = json.loads(data)
     if session.get("status") != "complete" or not session.get("result"):
-        raise AssertionError(f"The session ended {session.get('status')} with no result: {session}")
+        raise AssertionError(
+            f"The session ended {session.get('status')} with no result: {session}"
+        )
     return session["result"]
 
 
@@ -233,27 +282,42 @@ def ear_should_verify(ear_jwt, info=None, url=None, ca=None, max_age=300):
     try:
         header_b64, payload_b64, signature_b64 = str(ear_jwt).strip().split(".")
     except ValueError:
-        raise AssertionError("The EAR is not a compact JWS (three dot-separated parts)") from None
+        raise AssertionError(
+            "The EAR is not a compact JWS (three dot-separated parts)"
+        ) from None
     header = json.loads(_b64url(header_b64))
     jwk = info["ear-verification-key"]
     if header.get("alg") not in JWS_ALGS or JWS_ALGS[header["alg"]] != jwk.get("crv"):
-        raise AssertionError(f"The EAR is signed with {header.get('alg')}, the verifier's key is {jwk.get('crv')}")
+        raise AssertionError(
+            f"The EAR is signed with {header.get('alg')}, the verifier's key is {jwk.get('crv')}"
+        )
     _, hash_type, size = CURVES[jwk["crv"]]
     signature = _b64url(signature_b64)
     if len(signature) != 2 * size:
-        raise AssertionError(f"The EAR signature has {len(signature)} bytes, expected {2 * size}")
+        raise AssertionError(
+            f"The EAR signature has {len(signature)} bytes, expected {2 * size}"
+        )
     der = ec_utils.encode_dss_signature(
         int.from_bytes(signature[:size], "big"), int.from_bytes(signature[size:], "big")
     )
     try:
-        _public_key(jwk).verify(der, f"{header_b64}.{payload_b64}".encode(), ec.ECDSA(hash_type()))
+        _public_key(jwk).verify(
+            der, f"{header_b64}.{payload_b64}".encode(), ec.ECDSA(hash_type())
+        )
     except InvalidSignature:
-        raise AssertionError("The EAR signature does not verify with the verifier's key") from None
+        raise AssertionError(
+            "The EAR signature does not verify with the verifier's key"
+        ) from None
     claims = json.loads(_b64url(payload_b64))
     now = time.time()
     issued = claims.get("iat")
-    if not isinstance(issued, (int, float)) or not now - float(max_age) <= issued <= now + 60:
-        raise AssertionError(f"The EAR was issued at {issued}, not in the last {max_age} seconds")
+    if (
+        not isinstance(issued, (int, float))
+        or not now - float(max_age) <= issued <= now + 60
+    ):
+        raise AssertionError(
+            f"The EAR was issued at {issued}, not in the last {max_age} seconds"
+        )
     expires = claims.get("exp")
     if isinstance(expires, (int, float)) and expires < now:
         raise AssertionError(f"The EAR expired at {expires}")
@@ -267,13 +331,17 @@ def ear_nonce_should_be(claims, nonce_hex):
     if nonce is None:
         raise AssertionError("The EAR has no eat_nonce")
     if _b64url(nonce) != _bytes(nonce_hex):
-        raise AssertionError(f"The EAR's eat_nonce is {_b64url(nonce).hex()}, the session nonce is {nonce_hex}")
+        raise AssertionError(
+            f"The EAR's eat_nonce is {_b64url(nonce).hex()}, the session nonce is {nonce_hex}"
+        )
 
 
 def _submod(claims, name):
     submods = claims.get("submods") or {}
     if name not in submods:
-        raise AssertionError(f"The EAR has no submod {name}, only {', '.join(submods) or 'none'}")
+        raise AssertionError(
+            f"The EAR has no submod {name}, only {', '.join(submods) or 'none'}"
+        )
     return submods[name]
 
 
@@ -309,9 +377,15 @@ def trust_vector_should_include(claims, submod, **expected):
     """Checks claims of the trust vector of ${submod}, given as
     name=value pairs, for example executables=2."""
     vector = get_trust_vector(claims, submod)
-    wrong = {name: vector.get(name) for name, value in expected.items() if vector.get(name) != int(value)}
+    wrong = {
+        name: vector.get(name)
+        for name, value in expected.items()
+        if vector.get(name) != int(value)
+    }
     if wrong:
-        raise AssertionError(f"{submod}: {wrong} differ from {expected}; the whole vector is {vector}")
+        raise AssertionError(
+            f"{submod}: {wrong} differ from {expected}; the whole vector is {vector}"
+        )
 
 
 def get_annotated_evidence(claims, submod):
@@ -325,7 +399,10 @@ def summarize_ear(claims):
     parts = []
     for name, submod in sorted((claims.get("submods") or {}).items()):
         vector = submod.get("ear.trustworthiness-vector") or {}
-        parts.append(f"{name} {submod.get('ear.status')} " + " ".join(f"{k}={v}" for k, v in sorted(vector.items())))
+        parts.append(
+            f"{name} {submod.get('ear.status')} "
+            + " ".join(f"{k}={v}" for k, v in sorted(vector.items()))
+        )
     return "; ".join(parts)
 
 
@@ -336,11 +413,15 @@ def ear_should_report_failed_verification(claims):
     freshness check this way (ValidateEvidenceIntegrity, scheme README)."""
     submods = claims.get("submods") or {}
     if len(submods) != 1:
-        raise AssertionError(f"The EAR has submods {', '.join(submods)}: the evidence was appraised")
-    (name, submod), = submods.items()
+        raise AssertionError(
+            f"The EAR has submods {', '.join(submods)}: the evidence was appraised"
+        )
+    ((name, submod),) = submods.items()
     vector = submod.get("ear.trustworthiness-vector") or {}
     if submod.get("ear.status") != "contraindicated" or set(vector.values()) != {99}:
-        raise AssertionError(f"{name} is {submod.get('ear.status')} with {vector}, expected every claim 99")
+        raise AssertionError(
+            f"{name} is {submod.get('ear.status')} with {vector}, expected every claim 99"
+        )
 
 
 def tamper_ear(ear_jwt):
@@ -382,7 +463,9 @@ def _cbor(item):
     if isinstance(item, (list, tuple)):
         return _cbor_head(4, len(item)) + b"".join(_cbor(i) for i in item)
     if isinstance(item, dict):
-        return _cbor_head(5, len(item)) + b"".join(_cbor(k) + _cbor(v) for k, v in item.items())
+        return _cbor_head(5, len(item)) + b"".join(
+            _cbor(k) + _cbor(v) for k, v in item.items()
+        )
     if isinstance(item, int) and item >= 0:
         return _cbor_head(0, item)
     raise TypeError(f"cannot encode {type(item).__name__}")
@@ -398,7 +481,9 @@ def make_evidence_bundle(items, collection_type):
     return _cbor(bundle).hex()
 
 
-def submit_evidence_bundle_to_veraison(session_url, items, collection_type, ca=None, wait=60):
+def submit_evidence_bundle_to_veraison(
+    session_url, items, collection_type, ca=None, wait=60
+):
     """Posts a CMW collection of ${items} (see Make Evidence Bundle), as
     application/cmw+cbor with the collection type, and returns the EAR."""
     return submit_evidence_to_veraison(
@@ -441,7 +526,9 @@ def _event_log(data):
             (data_size,) = struct.unpack_from("<I", data, offset)
             offset += 4
         except (struct.error, KeyError):
-            raise AssertionError(f"The event log is malformed at event {len(events) + 1}") from None
+            raise AssertionError(
+                f"The event log is malformed at event {len(events) + 1}"
+            ) from None
         events.append((ev_type, spans, bytes(data[offset : offset + data_size])))
         offset += data_size
     return events
@@ -455,7 +542,9 @@ def change_event_digest(log_hex, description):
     (CMDLINE, initrd, ...)."""
     data = bytearray(_bytes(log_hex))
     events = _event_log(data)
-    separators = [i for i, (ev_type, _, _) in enumerate(events) if ev_type == EVTYPE_ARM_SEPARATOR]
+    separators = [
+        i for i, (ev_type, _, _) in enumerate(events) if ev_type == EVTYPE_ARM_SEPARATOR
+    ]
     if not separators:
         raise AssertionError("The event log has no EVTYPE_ARM_SEPARATOR")
     changed = 0

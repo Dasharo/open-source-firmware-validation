@@ -32,8 +32,17 @@ def fixture_key():
 
 def _info(key):
     numbers = key.public_key().public_numbers()
-    jwk = {"kty": "EC", "crv": "P-256", "x": _b64url(numbers.x.to_bytes(32, "big")), "y": _b64url(numbers.y.to_bytes(32, "big"))}
-    return {"ear-verification-key": jwk, "media-types": ["application/example"], "service-state": "READY"}
+    jwk = {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": _b64url(numbers.x.to_bytes(32, "big")),
+        "y": _b64url(numbers.y.to_bytes(32, "big")),
+    }
+    return {
+        "ear-verification-key": jwk,
+        "media-types": ["application/example"],
+        "service-state": "READY",
+    }
 
 
 def _sign(key, claims, alg="ES256"):
@@ -41,7 +50,9 @@ def _sign(key, claims, alg="ES256"):
     payload = _b64url(json.dumps(claims).encode())
     der = key.sign(f"{header}.{payload}".encode(), ec.ECDSA(hashes.SHA256()))
     r, s = ec_utils.decode_dss_signature(der)
-    return f"{header}.{payload}.{_b64url(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"
+    return (
+        f"{header}.{payload}.{_b64url(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"
+    )
 
 
 NONCE = bytes(range(64))
@@ -55,11 +66,18 @@ def _claims(**overrides):
         "submods": {
             "PLATFORM": {
                 "ear.status": "contraindicated",
-                "ear.trustworthiness-vector": {"hardware": 2, "instance-identity": 96, "executables": 2},
+                "ear.trustworthiness-vector": {
+                    "hardware": 2,
+                    "instance-identity": 96,
+                    "executables": 2,
+                },
             },
             "LAUNCH": {
                 "ear.status": "affirming",
-                "ear.trustworthiness-vector": {"instance-identity": 2, "executables": 2},
+                "ear.trustworthiness-vector": {
+                    "instance-identity": 2,
+                    "executables": 2,
+                },
             },
         },
     }
@@ -89,7 +107,9 @@ def test_ear_of_another_key_fails(key):
 
 def test_old_ear_fails(key):
     with pytest.raises(AssertionError, match="not in the last"):
-        rp.ear_should_verify(_sign(key, _claims(iat=int(time.time()) - 3600)), info=_info(key))
+        rp.ear_should_verify(
+            _sign(key, _claims(iat=int(time.time()) - 3600)), info=_info(key)
+        )
 
 
 def test_other_nonce_fails(key):
@@ -111,7 +131,9 @@ def test_failed_verification():
         "submods": {
             "SCHEME": {
                 "ear.status": "contraindicated",
-                "ear.trustworthiness-vector": {name: 99 for name in ("hardware", "executables", "configuration")},
+                "ear.trustworthiness-vector": {
+                    name: 99 for name in ("hardware", "executables", "configuration")
+                },
             }
         }
     }
@@ -125,27 +147,52 @@ def test_tamper_token_flips_last_byte():
 
 
 def test_tier():
-    assert [rp.tier(v) for v in (0, 2, 33, 99)] == ["none", "affirming", "warning", "contraindicated"]
-
+    assert [rp.tier(v) for v in (0, 2, 33, 99)] == [
+        "none",
+        "affirming",
+        "warning",
+        "contraindicated",
+    ]
 
 
 def test_evidence_bundle_encoding():
     bundle = rp.make_evidence_bundle({"a": ("t", "0102")}, "tag:example.com,2026:c")
     expected = (
         b"\xa2"  # a map of 2
-        + b"\x68__cmwc_t" + b"\x76tag:example.com,2026:c"
-        + b"\x61a" + b"\x82" + b"\x61t" + b"\x42\x01\x02"
+        + b"\x68__cmwc_t"
+        + b"\x76tag:example.com,2026:c"
+        + b"\x61a"
+        + b"\x82"
+        + b"\x61t"
+        + b"\x42\x01\x02"
     )
     assert bytes.fromhex(bundle) == expected
 
 
 def _event(ev_type, digest, data):
-    return struct.pack("<III", 17, ev_type, 1) + struct.pack("<H", 0xC) + digest + struct.pack("<I", len(data)) + data
+    return (
+        struct.pack("<III", 17, ev_type, 1)
+        + struct.pack("<H", 0xC)
+        + digest
+        + struct.pack("<I", len(data))
+        + data
+    )
 
 
 def _log():
-    spec = b"Spec ID Event03\0" + bytes(8) + struct.pack("<I", 1) + struct.pack("<HH", 0xC, 48) + b"\0"
-    header = struct.pack("<II", 0, rp.EV_NO_ACTION) + bytes(20) + struct.pack("<I", len(spec)) + spec
+    spec = (
+        b"Spec ID Event03\0"
+        + bytes(8)
+        + struct.pack("<I", 1)
+        + struct.pack("<HH", 0xC, 48)
+        + b"\0"
+    )
+    header = (
+        struct.pack("<II", 0, rp.EV_NO_ACTION)
+        + bytes(20)
+        + struct.pack("<I", len(spec))
+        + spec
+    )
     return (
         header
         + _event(0x9004, b"\x11" * 48, b"")  # DLME
