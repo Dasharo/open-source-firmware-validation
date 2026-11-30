@@ -351,6 +351,28 @@ ${EC_CAPSULE_UPDATE_SUPPORT}=                       ${FALSE}
 # Test module: trenchboot
 ${TRENCHBOOT_SUPPORT}=                              ${FALSE}
 
+# Test module: firme-attestation, see firme-attestation/README.md
+${FIRME_ATTESTATION_SUPPORT}=                       ${FALSE}
+${FIRME_ATTESTATION_LOGIN}=                         FIRME Attestation Default Login
+${FIRME_ATTESTATION_LOGOUT}=                        Log Out And Close Connection
+${TSM_REPORT_DIR}=                                  /sys/kernel/config/tsm/report/osfv
+${TSM_REPORT_PROVIDER}=                             ${EMPTY}
+${TSM_REPORT_MODULE}=                               ${EMPTY}
+${FIRME_ATTESTATION_TOKEN_TYPE}=                    ${EMPTY}
+${FIRME_ATTESTATION_EVENT_LOG_PATH}=                ${EMPTY}
+${FIRME_ATTESTATION_EVENT_LOG_TYPE}=                ${EMPTY}
+${FIRME_ATTESTATION_COLLECTION_TYPE}=               ${EMPTY}
+${FIRME_ATTESTATION_TOKEN_LABEL}=                   token
+${FIRME_ATTESTATION_EVENT_LOG_LABEL}=               event-log
+${FIRME_ATTESTATION_PLATFORM_SUBMOD}=               ${EMPTY}
+${FIRME_ATTESTATION_LAUNCH_SUBMOD}=                 ${EMPTY}
+${FIRME_ATTESTATION_PROVISION}=                     ${EMPTY}
+${FIRME_ATTESTATION_REFERENCE_TOKEN}=               ${EMPTY}
+${FIRME_ATTESTATION_REFERENCE_LOG}=                 ${EMPTY}
+${FIRME_ATTESTATION_WORK_DIR}=                      ${TEMPDIR}/osfv-firme-attestation
+${FIRME_ATTESTATION_REPLAY_EVENT}=                  initrd
+${FIRME_ATTESTATION_CONFIG_EVENT}=                  CMDLINE
+
 # OpenWRT-specific variables
 ${OPENWRT_IMAGE_FILE}=                              ${TBD}
 ${OPENWRT_TARGET_DEVICE}=                           ${TBD}
