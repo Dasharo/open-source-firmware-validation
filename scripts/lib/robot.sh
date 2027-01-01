@@ -212,17 +212,6 @@ execute_robot() {
   if [[ $_separator_idx -gt 0 ]]; then
     _separator_idx=$_separator_idx+1
     for ((i=_separator_idx;i<_args_len;i++)); do
-      # Some arguments may contain spaces. Bash removes quotation marks
-      # from command arguments. Because we need to pass them again to
-      # another command the quotation marks need to be restored or the arguments
-      # containing spacebars will be split into multiple arguments when
-      # concatenating the list into a string to use in eval
-      #
-      # If an arguments from _args list contains a spacebar, quotation marks are
-      # added around it.
-      if [[ ${_args[$i]} =~ \  ]]; then
-        _args[i]=\"${_args[i]}\"
-      fi
       _robot_args+=("${_args[$i]}")
     done
   fi
@@ -239,56 +228,50 @@ execute_robot() {
   fi
 
   # RTE_IP environment variable is not required for some platforms
+  local -a rte_ip_option=()
   if [ -n "${RTE_IP}" ]; then
-    rte_ip_option="-v rte_ip:${RTE_IP}"
-  else
-    rte_ip_option=""
+    rte_ip_option=(-v "rte_ip:${RTE_IP}")
   fi
 
   # FW_FILE environment variable is optional for some tests
+  local -a fw_file_option=()
   if [ -n "${FW_FILE}" ]; then
-    fw_file_option="-v fw_file:${FW_FILE}"
-  else
-    fw_file_option=""
+    fw_file_option=(-v "fw_file:${FW_FILE}")
   fi
 
   # DEVICE_IP environment variable is optional for some tests/platforms
+  local -a device_ip_option=()
   if [ -n "${DEVICE_IP}" ]; then
-    device_ip_option="-v device_ip:${DEVICE_IP}"
-  else
-    device_ip_option=""
+    device_ip_option=(-v "device_ip:${DEVICE_IP}")
   fi
 
   # CAPSULE_FW_FILE environment variable is required for the capsule update test
+  local -a capsule_fw_file_option=()
   if [ -n "${CAPSULE_FW_FILE}" ]; then
-    capsule_fw_file_option="-v capsule_fw_file:${CAPSULE_FW_FILE}"
-  else
-    capsule_fw_file_option=""
+    capsule_fw_file_option=(-v "capsule_fw_file:${CAPSULE_FW_FILE}")
   fi
 
   # BTG_CAPSULE_FW_FILE environment variable is required for the capsule update test
+  local -a btg_capsule_fw_file_option=()
   if [ -n "${BTG_CAPSULE_FW_FILE}" ]; then
-    btg_capsule_fw_file_option="-v btg_capsule_fw_file:${BTG_CAPSULE_FW_FILE}"
-  else
-    btg_capsule_fw_file_option=""
+    btg_capsule_fw_file_option=(-v "btg_capsule_fw_file:${BTG_CAPSULE_FW_FILE}")
   fi
 
-  extra_options=""
+  local -a extra_options=()
   # By default use snipeit, if SNIPEIT_NO is not set
   if [ -n "${SNIPEIT_NO}" ]; then
-    extra_options="-v snipeit:no"
+    extra_options=(-v snipeit:no)
     if [ -n "${SONOFF_IP}" ]; then
-      extra_options="${extra_options} -v sonoff_ip:${SONOFF_IP}"
+      extra_options+=(-v "sonoff_ip:${SONOFF_IP}")
     fi
     if [ -n "${PIKVM_IP}" ]; then
-      extra_options="${extra_options} -v pikvm_ip:${PIKVM_IP}"
+      extra_options+=(-v "pikvm_ip:${PIKVM_IP}")
     fi
   fi
   # Needed only for test stations with different possible installed DUTs
+  local -a installed_dut_option=()
   if [ -n "${INSTALLED_DUT}" ]; then
-    installed_dut_option="-v installed_dut=${INSTALLED_DUT}"
-  else
-    installed_dut_option=""
+    installed_dut_option=(-v "installed_dut=${INSTALLED_DUT}")
   fi
 
   check_dirty_tree
@@ -311,10 +294,14 @@ execute_robot() {
   echo "Logs will be saved at ${_merged_logs_dir}"
   echo "Watch \"${_debug}\" to monitor the progress of the test"
 
+  local _test_cases
   _test_cases=$(get_matched_test_cases "${_robot_args[*]}" "${_test_path[@]}") || return 1
-  [[ -n $_test_cases ]] && _test_cases="-v TEST_CASES:'$_test_cases'"
+  local -a test_cases_option=()
+  [[ -n $_test_cases ]] && test_cases_option=(-v "TEST_CASES:${_test_cases}")
+  local _test_tags
   _test_tags=$(get_test_tags "${_robot_args[*]}")
-  [[ -n $_test_tags ]] && _test_tags="-v INCLUDE_TAGS:'$_test_tags'"
+  local -a test_tags_option=()
+  [[ -n $_test_tags ]] && test_tags_option=(-v "INCLUDE_TAGS:${_test_tags}")
 
   local _suites=()
   for _p in "${_test_path[@]}"; do
@@ -327,26 +314,26 @@ execute_robot() {
     return 1
   fi
 
-  command="
-        robot -L TRACE \
-              -l ${_log} \
-              -r ${_report} \
-              -o ${_output} \
-              -b ${_debug} \
-              ${rte_ip_option} \
-              -v config:${CONFIG} \
-              -v logs_dir:${_merged_logs_dir} \
-              ${device_ip_option} \
-              ${fw_file_option} \
-              ${capsule_fw_file_option} \
-              ${btg_capsule_fw_file_option} \
-              ${installed_dut_option} \
-              ${extra_options} \
-              ${_robot_args[*]} \
-              ${_test_cases} \
-              ${_test_tags} \
-              ${_suites[*]} \
-              "
+  local -a command=(
+        robot -L TRACE
+              -l "${_log}"
+              -r "${_report}"
+              -o "${_output}"
+              -b "${_debug}"
+              "${rte_ip_option[@]}"
+              -v "config:${CONFIG}"
+              -v "logs_dir:${_merged_logs_dir}"
+              "${device_ip_option[@]}"
+              "${fw_file_option[@]}"
+              "${capsule_fw_file_option[@]}"
+              "${btg_capsule_fw_file_option[@]}"
+              "${installed_dut_option[@]}"
+              "${extra_options[@]}"
+              "${_robot_args[@]}"
+              "${test_cases_option[@]}"
+              "${test_tags_option[@]}"
+              "${_suites[@]}"
+  )
 
   interrupted=0
   logs_split=0
@@ -367,7 +354,7 @@ execute_robot() {
 
   trap on_int INT SIGINT
 
-  eval "${command}"
+  "${command[@]}"
   robot_rc=$?
 
   if [[ $interrupted -eq 1 && $robot_rc -eq 130 ]]; then
